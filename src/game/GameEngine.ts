@@ -1966,6 +1966,34 @@ export class GameEngine {
     return true;
   }
 
+  // 枭姬（孙尚香）：失去装备区里的一张牌后摸两张牌
+  private triggerXiaoJi(player: Player, reason: string): void {
+    if (!hasSkill(player, SkillId.XIAOJI)) return;
+
+    const logMessage = `${player.character.name} 发动【枭姬】，摸两张牌`;
+    console.log(`${player.character.name} 因${reason}失去装备，${logMessage}`);
+
+    if (this.state.deck.length < 2) {
+      this.reshuffleDiscardPile();
+    }
+    const drawResult = this.cardManager.draw(this.state.deck, Math.min(2, this.state.deck.length));
+    player.handCards.push(...drawResult.cards);
+    this.state.deck = drawResult.remaining;
+    this.saveDeckState(`${player.character.name}枭姬摸牌`, [...drawResult.cards]);
+    this.replay.log('skill', {
+      playerId: player.id,
+      skillId: SkillId.XIAOJI,
+      effect: `draw+${drawResult.cards.length}`,
+    });
+
+    this.actionListeners.forEach(listener => listener({
+      action: GameAction.USE_SKILL,
+      playerId: player.id,
+      skillId: SkillId.XIAOJI,
+      logMessage,
+    }));
+  }
+
   // 弃牌阶段
   private handleDiscard(): void {
     const player = this.getCurrentPlayer();

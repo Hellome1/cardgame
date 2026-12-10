@@ -404,10 +404,11 @@ export const GameBoard: React.FC = () => {
     if (gameState.phase === GamePhase.DYING && gameState.dyingState && timeLeft === 0 && isTimerRunning) {
       const isHumanDying = gameState.dyingState.playerId === humanPlayer.id;
       if (isHumanDying) {
-        console.log('濒死阶段超时，玩家未选择桃或酒自救');
-        // 清空选择，相当于取消
+        console.log('濒死阶段超时，玩家未选择桃或酒自救，自动放弃自救');
         setSelectedDyingCard(null);
         selectCard(null);
+        // 超时等同于放弃自救，避免游戏卡在濒死阶段
+        giveUpDying();
       }
     }
   }, [timeLeft, isTimerRunning, gameState?.phase, gameState?.dyingState, isGameStarted]);
