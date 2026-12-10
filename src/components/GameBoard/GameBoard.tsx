@@ -4,6 +4,7 @@ import { Card } from '../Card/Card';
 import { PlayerAvatar } from '../PlayerAvatar/PlayerAvatar';
 import { HandCards } from '../HandCards/HandCards';
 import { DebugSetup, DebugConfig } from '../DebugSetup/DebugSetup';
+import { UIPreview } from '../UIPreview/UIPreview';
 import { ResponseNotice, WaitingNotice } from './ResponseNotice';
 import { PlayedCardsArea, PlayedCardInfo } from '../PlayedCardsArea/PlayedCardsArea';
 import { GamePhase, Identity, CardType, CardSuit, CardColor, SpellCardName, BasicCardName, ResponseType, Card as GameCard, PendingResponse } from '../../types/game';
@@ -278,6 +279,9 @@ export const GameBoard: React.FC = () => {
 
   // 调试模式状态
   const [showDebugSetup, setShowDebugSetup] = useState(false);
+
+  // UI 预览状态
+  const [showUIPreview, setShowUIPreview] = useState(false);
 
   // UI 问题报告状态
   const [reportStatus, setReportStatus] = useState<string | null>(null);
@@ -760,6 +764,11 @@ export const GameBoard: React.FC = () => {
 
   // 游戏未开始时显示主界面或调试界面
   if (!isGameStarted) {
+    // UI 预览
+    if (showUIPreview) {
+      return <UIPreview onClose={() => setShowUIPreview(false)} />;
+    }
+
     // 如果应该显示调试界面，直接显示调试界面
     if (showDebugSetup) {
       return (
@@ -776,6 +785,9 @@ export const GameBoard: React.FC = () => {
         <div className="start-buttons">
           <button className="start-btn" onClick={() => startGame(4)}>
             开始游戏
+          </button>
+          <button className="preview-btn" onClick={() => setShowUIPreview(true)}>
+            UI 预览
           </button>
           <button className="debug-btn" onClick={() => setShowDebugSetup(true)}>
             调试模式

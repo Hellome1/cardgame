@@ -22,7 +22,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 4,
       hp: 4,
-      avatar: '/avatars/caocao.png',
+      avatar: '/avatars/caocao.jpg',
       skills: [SKILLS[SkillId.JIANXIONG]],
     });
 
@@ -33,7 +33,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 3,
       hp: 3,
-      avatar: '/avatars/simayi.png',
+      avatar: '/avatars/simayi.jpg',
       skills: [SKILLS[SkillId.FANKUI]],
     });
 
@@ -44,7 +44,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 4,
       hp: 4,
-      avatar: '/avatars/xiahoudun.png',
+      avatar: '/avatars/xiahoudun.jpg',
       skills: [SKILLS[SkillId.GANGLIE]],
     });
 
@@ -55,7 +55,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 4,
       hp: 4,
-      avatar: '/avatars/zhangliao.png',
+      avatar: '/avatars/zhangliao.jpg',
       skills: [SKILLS[SkillId.TUXI]],
     });
 
@@ -67,7 +67,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 4,
       hp: 4,
-      avatar: '/avatars/liubei.png',
+      avatar: '/avatars/liubei.jpg',
       skills: [],
     });
 
@@ -78,7 +78,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 4,
       hp: 4,
-      avatar: '/avatars/guanyu.png',
+      avatar: '/avatars/guanyu.jpg',
       skills: [SKILLS[SkillId.WUSHENG]],
     });
 
@@ -89,7 +89,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 4,
       hp: 4,
-      avatar: '/avatars/zhangfei.png',
+      avatar: '/avatars/zhangfei.jpg',
       skills: [SKILLS[SkillId.PAOXIAO]],
     });
 
@@ -100,7 +100,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 3,
       hp: 3,
-      avatar: '/avatars/zhugeliang.png',
+      avatar: '/avatars/zhugeliang.jpg',
       skills: [SKILLS[SkillId.KONGCHENG]],
     });
 
@@ -111,7 +111,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 4,
       hp: 4,
-      avatar: '/avatars/zhaoyun.png',
+      avatar: '/avatars/zhaoyun.jpg',
       skills: [SKILLS[SkillId.LONGDAN]],
     });
 
@@ -122,7 +122,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 4,
       hp: 4,
-      avatar: '/avatars/machao.png',
+      avatar: '/avatars/machao.jpg',
       skills: [SKILLS[SkillId.MASHU]],
     });
 
@@ -134,7 +134,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 4,
       hp: 4,
-      avatar: '/avatars/sunquan.png',
+      avatar: '/avatars/sunquan.jpg',
       skills: [],
     });
 
@@ -145,7 +145,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 3,
       hp: 3,
-      avatar: '/avatars/zhouyu.png',
+      avatar: '/avatars/zhouyu.jpg',
       skills: [SKILLS[SkillId.YINGZI]],
     });
 
@@ -156,7 +156,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 4,
       hp: 4,
-      avatar: '/avatars/lumeng.png',
+      avatar: '/avatars/lumeng.jpg',
       skills: [SKILLS[SkillId.KEJI]],
     });
 
@@ -167,7 +167,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 4,
       hp: 4,
-      avatar: '/avatars/huanggai.png',
+      avatar: '/avatars/huanggai.jpg',
       skills: [SKILLS[SkillId.KUROU]],
     });
 
@@ -178,7 +178,7 @@ export class CharacterManager {
       gender: Gender.FEMALE,
       maxHp: 3,
       hp: 3,
-      avatar: '/avatars/daqiao.png',
+      avatar: '/avatars/daqiao.jpg',
       skills: [SKILLS[SkillId.GUOSE]],
     });
 
@@ -189,7 +189,7 @@ export class CharacterManager {
       gender: Gender.FEMALE,
       maxHp: 3,
       hp: 3,
-      avatar: '/avatars/sunshangxiang.png',
+      avatar: '/avatars/sunshangxiang.jpg',
       skills: [SKILLS[SkillId.XIAOJI]],
     });
 
@@ -200,7 +200,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 3,
       hp: 3,
-      avatar: '/avatars/luxun.png',
+      avatar: '/avatars/luxun.jpg',
       skills: [SKILLS[SkillId.QIANXUN]],
     });
 
@@ -212,7 +212,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 4,
       hp: 4,
-      avatar: '/avatars/lvbu.png',
+      avatar: '/avatars/lvbu.jpg',
       skills: [SKILLS[SkillId.WUSHUANG]],
     });
 
@@ -223,7 +223,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 3,
       hp: 3,
-      avatar: '/avatars/huatuo.png',
+      avatar: '/avatars/huatuo.jpg',
       skills: [],
     });
 
@@ -234,7 +234,7 @@ export class CharacterManager {
       gender: Gender.FEMALE,
       maxHp: 3,
       hp: 3,
-      avatar: '/avatars/diaochan.png',
+      avatar: '/avatars/diaochan.jpg',
       skills: [],
     });
 
@@ -245,7 +245,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 4,
       hp: 4,
-      avatar: '/avatars/yuanshao.png',
+      avatar: '/avatars/yuanshao.jpg',
       skills: [],
     });
 
@@ -256,7 +256,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 8,
       hp: 8,
-      avatar: '/avatars/dongzhuo.png',
+      avatar: '/avatars/dongzhuo.jpg',
       skills: [SKILLS[SkillId.BENGHUAI]],
     });
 
@@ -267,7 +267,7 @@ export class CharacterManager {
       gender: Gender.MALE,
       maxHp: 3,
       hp: 3,
-      avatar: '/avatars/jiaxu.png',
+      avatar: '/avatars/jiaxu.jpg',
       skills: [],
     });
   }

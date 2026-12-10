@@ -1010,6 +1010,22 @@
   box-shadow: 0 4px 15px rgba(33, 150, 243, 0.4);
 }
 
+.preview-btn {
+  padding: 12px 40px;
+  font-size: 20px;
+  background: linear-gradient(135deg, #9c27b0 0%, #7b1fa2 100%);
+  color: white;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.preview-btn:hover {
+  transform: scale(1.05);
+  box-shadow: 0 4px 15px rgba(156, 39, 176, 0.4);
+}
+
 .start-buttons {
   display: flex;
   flex-direction: column;

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Player, Identity, SpellCardName, GamePhase } from '../../types/game';
+import { Player, Identity, SpellCardName, GamePhase, Kingdom } from '../../types/game';
 import './PlayerAvatar.css';
 
 interface PlayerAvatarProps {
@@ -102,15 +102,40 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
     }
   };
 
+  // 势力对应的武将牌配色
+  const getKingdomClass = (kingdom: Kingdom) => {
+    switch (kingdom) {
+      case Kingdom.WEI:
+        return 'kingdom-wei';
+      case Kingdom.SHU:
+        return 'kingdom-shu';
+      case Kingdom.WU:
+        return 'kingdom-wu';
+      default:
+        return 'kingdom-qun';
+    }
+  };
+
   return (
     <div className="player-avatar-wrapper" data-ui={`player.avatar:${player.id}`}>
       <div
         ref={setRef}
-        className={`player-avatar${isCurrentTurn ? ' current-turn' : ''}${isSelected ? ' selected' : ''}${player.isDead ? ' dead' : ''}${isHuman ? ' human' : ''}${isSelectable ? ' selectable' : ''}${isUnselectable ? ' unselectable' : ''}`}
+        className={`player-avatar${isCurrentTurn ? ' current-turn' : ''}${isSelected ? ' selected' : ''}${player.isDead ? ' dead' : ''}${isHuman ? ' human' : ''}${isSelectable ? ' selectable' : ''}${isUnselectable ? ' unselectable' : ''}${isLord ? ' lord-general' : ''} ${getKingdomClass(player.character.kingdom)}`}
         onClick={onClick}
         onDoubleClick={() => setShowSkillDetail(true)}
         title="双击查看武将技能"
       >
+        {/* 武将皮肤作为整张牌的背景 */}
+        <div className="general-glyph-bg">{player.character.name[0]}</div>
+        <img
+          className="general-skin-bg"
+          src={player.character.avatar}
+          alt=""
+          draggable={false}
+          onError={(event) => {
+            event.currentTarget.style.display = 'none';
+          }}
+        />
         {/* 判定区 - 上方小图标 */}
         <div className="delayed-spells-area">
           {player.delayedSpells.indulgence && (
@@ -144,11 +169,8 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           {player.character.name}
         </div>
 
-        {/* 中央区域 - 头像和手牌（在整个武将牌中居中） */}
+        {/* 中央区域 - 手牌数（皮肤已作为整张牌背景，不再显示头像框） */}
         <div className="player-center-content">
-          <div className={`avatar-image ${isLord ? 'lord-avatar' : ''}`}>
-            {player.character.name[0]}
-          </div>
           <div className="player-cards">手牌: {player.handCards.length}</div>
         </div>
 
