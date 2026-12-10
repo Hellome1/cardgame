@@ -25,6 +25,8 @@ export const SkillId = {
   // 群雄
   WUSHUANG: 'wushuang',     // 无双：你使用【杀】时目标需连续打出两张【闪】
   BENGHUAI: 'benghuai',    // 崩坏：回合结束时若体力不是全场最低则失去1点体力
+  LIJIAN: 'lijian',         // 离间：出牌阶段限一次，弃一张牌令两名男性角色决斗
+  BIYUE: 'biyue',           // 闭月：结束阶段摸一张牌
 } as const;
 
 // 技能数据定义
@@ -113,6 +115,16 @@ export const SKILLS: Record<string, Skill> = {
     id: SkillId.BENGHUAI,
     name: '崩坏',
     description: '锁定技，回合结束阶段结束时，若你的体力不是全场最低，你失去1点体力',
+  },
+  [SkillId.LIJIAN]: {
+    id: SkillId.LIJIAN,
+    name: '离间',
+    description: '出牌阶段限一次，你可以弃置一张牌并选择两名男性角色，视为其中一名男性角色对另一名男性角色使用一张【决斗】',
+  },
+  [SkillId.BIYUE]: {
+    id: SkillId.BIYUE,
+    name: '闭月',
+    description: '结束阶段开始时，你可以摸一张牌',
   },
 };
 

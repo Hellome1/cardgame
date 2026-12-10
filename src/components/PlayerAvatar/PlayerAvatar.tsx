@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Player, Identity, SpellCardName, GamePhase, Kingdom } from '../../types/game';
+import { getSelectedChainStyle } from '../../game/ChainStyles';
 import './PlayerAvatar.css';
 
 interface PlayerAvatarProps {
@@ -120,7 +121,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
     <div className="player-avatar-wrapper" data-ui={`player.avatar:${player.id}`}>
       <div
         ref={setRef}
-        className={`player-avatar${isCurrentTurn ? ' current-turn' : ''}${isSelected ? ' selected' : ''}${player.isDead ? ' dead' : ''}${isHuman ? ' human' : ''}${isSelectable ? ' selectable' : ''}${isUnselectable ? ' unselectable' : ''}${isLord ? ' lord-general' : ''} ${getKingdomClass(player.character.kingdom)}`}
+        className={`player-avatar${isCurrentTurn ? ' current-turn' : ''}${isSelected ? ' selected' : ''}${player.isDead ? ' dead' : ''}${isHuman ? ' human' : ''}${isSelectable ? ' selectable' : ''}${isUnselectable ? ' unselectable' : ''}${isLord ? ' lord-general' : ''}${player.isChained ? ' chained' : ''} ${getKingdomClass(player.character.kingdom)}`}
         onClick={onClick}
         onDoubleClick={() => setShowSkillDetail(true)}
         title="双击查看武将技能"
@@ -136,6 +137,18 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
             event.currentTarget.style.display = 'none';
           }}
         />
+
+        {/* 连环状态 - 从素材图裁切的金属铁链横绑在武将牌上 */}
+        {player.isChained && (
+          <div className="chained-overlay" data-ui={`player.chained:${player.id}`}>
+            <span
+              className="chain-image"
+              style={{ backgroundImage: `url(${getSelectedChainStyle().url})` }}
+            />
+            <span className="chained-label">连环</span>
+          </div>
+        )}
+
         {/* 判定区 - 上方小图标 */}
         <div className="delayed-spells-area">
           {player.delayedSpells.indulgence && (

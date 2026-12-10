@@ -132,6 +132,7 @@ export interface Player {
   delayedSpells: DelayedSpellZone;  // 延时锦囊牌区域
   isDead: boolean;
   isAI: boolean;
+  isChained?: boolean;              // 是否处于连环状态（铁索连环）
 }
 
 // 游戏阶段

@@ -5,9 +5,10 @@ import { PlayerAvatar } from '../PlayerAvatar/PlayerAvatar';
 import { HandCards } from '../HandCards/HandCards';
 import { DebugSetup, DebugConfig } from '../DebugSetup/DebugSetup';
 import { UIPreview } from '../UIPreview/UIPreview';
+import { ResourcePreview } from '../ResourcePreview/ResourcePreview';
 import { ResponseNotice, WaitingNotice } from './ResponseNotice';
 import { PlayedCardsArea, PlayedCardInfo } from '../PlayedCardsArea/PlayedCardsArea';
-import { GamePhase, Identity, CardType, CardSuit, CardColor, SpellCardName, BasicCardName, ResponseType, Card as GameCard, PendingResponse } from '../../types/game';
+import { GamePhase, Identity, CardType, CardSuit, CardColor, SpellCardName, BasicCardName, ResponseType, Card as GameCard, PendingResponse, Gender } from '../../types/game';
 import { DistanceCalculator } from '../../game/DistanceCalculator';
 import { SkillId, hasSkill } from '../../game/Skills';
 import { uiLogger } from '../../utils/UILogger';
@@ -214,6 +215,7 @@ export const GameBoard: React.FC = () => {
     clearTarget,
     playCard,
     useSkill,
+    useLijian,
     endTurn,
     discardCard,
     updateGameState,
@@ -243,6 +245,9 @@ export const GameBoard: React.FC = () => {
 
   // 出牌显示区域状态 - 支持多张牌排列
   const [playedCards, setPlayedCards] = useState<PlayedCardInfo[]>([]);
+
+  // 离间选择模式（选择弃牌 + 两名男性目标）
+  const [lijianMode, setLijianMode] = useState(false);
 
   // 手牌消失动画状态（用于反馈等技能）
   const [disappearingCards, setDisappearingCards] = useState<PlayedCardInfo[]>([]);
@@ -282,6 +287,9 @@ export const GameBoard: React.FC = () => {
 
   // UI 预览状态
   const [showUIPreview, setShowUIPreview] = useState(false);
+
+  // 游戏资源预览状态（铁索连环等资源选型）
+  const [showResourcePreview, setShowResourcePreview] = useState(false);
 
   // UI 问题报告状态
   const [reportStatus, setReportStatus] = useState<string | null>(null);
@@ -369,7 +377,16 @@ export const GameBoard: React.FC = () => {
     const currentPlayer = gameState.players[gameState.currentPlayerIndex];
     const isHumanTurn = !currentPlayer.isAI;
     const isResponsePhase = gameState.phase === GamePhase.RESPONSE;
-    const isHumanResponse = isResponsePhase && gameState.pendingResponse?.request.targetPlayerId === humanPlayer.id;
+    const pendingResponse = gameState.pendingResponse;
+    // 无懈可击提示：任意玩家（持有无懈可击、且不是锦囊使用者）都可以响应
+    const isHumanNullifyResponse = isResponsePhase &&
+      pendingResponse?.request.responseType === ResponseType.NULLIFY &&
+      !pendingResponse.resolved &&
+      pendingResponse.request.sourcePlayerId !== humanPlayer.id &&
+      !humanPlayer.isDead &&
+      humanPlayer.handCards.some(c => c.name === SpellCardName.NULLIFICATION);
+    const isHumanResponse = isResponsePhase &&
+      (gameState.pendingResponse?.request.targetPlayerId === humanPlayer.id || isHumanNullifyResponse);
     const isDyingPhase = gameState.phase === GamePhase.DYING;
     const isHumanDying = isDyingPhase && gameState.dyingState?.playerId === humanPlayer.id;
 
@@ -651,6 +668,15 @@ export const GameBoard: React.FC = () => {
     };
   }, [isGameStarted]);
 
+  // 离开出牌阶段时自动退出离间选择模式
+  useEffect(() => {
+    if (gameState && gameState.phase !== GamePhase.PLAY && lijianMode) {
+      setLijianMode(false);
+      selectCard(null);
+      clearTarget();
+    }
+  }, [gameState?.phase, lijianMode]);
+
   // 当cardAnimation变化时，计算位置并设置线条
   useEffect(() => {
     if (!cardAnimation) return;
@@ -764,6 +790,11 @@ export const GameBoard: React.FC = () => {
 
   // 游戏未开始时显示主界面或调试界面
   if (!isGameStarted) {
+    // 游戏资源预览
+    if (showResourcePreview) {
+      return <ResourcePreview onClose={() => setShowResourcePreview(false)} />;
+    }
+
     // UI 预览
     if (showUIPreview) {
       return <UIPreview onClose={() => setShowUIPreview(false)} />;
@@ -789,6 +820,13 @@ export const GameBoard: React.FC = () => {
           <button className="preview-btn" onClick={() => setShowUIPreview(true)}>
             UI 预览
           </button>
+          <button
+            className="preview-btn resource-btn"
+            data-ui="start.resourcePreview"
+            onClick={() => setShowResourcePreview(true)}
+          >
+            游戏资源预览
+          </button>
           <button className="debug-btn" onClick={() => setShowDebugSetup(true)}>
             调试模式
           </button>
@@ -803,6 +841,21 @@ export const GameBoard: React.FC = () => {
   const humanPlayer = gameState.players[0];
   const isHumanTurn = currentPlayer.id === humanPlayer.id;
   const opponents = gameState.players.filter((_, index) => index !== 0);
+
+  // 无懈可击响应：任意玩家（持有无懈可击且不是锦囊使用者）都可以打出
+  const pendingNullify = gameState.phase === GamePhase.RESPONSE &&
+    gameState.pendingResponse?.request.responseType === ResponseType.NULLIFY &&
+    !gameState.pendingResponse.resolved
+    ? gameState.pendingResponse
+    : undefined;
+  const humanNullifyCard = humanPlayer.handCards.find(c => c.name === SpellCardName.NULLIFICATION);
+  const isHumanNullifyPrompt = !!pendingNullify &&
+    pendingNullify.request.sourcePlayerId !== humanPlayer.id &&
+    !humanPlayer.isDead &&
+    !!humanNullifyCard;
+  const nullifySourcePlayer = pendingNullify
+    ? gameState.players.find(p => p.id === pendingNullify.request.sourcePlayerId)
+    : undefined;
 
   // 找到主公
   const lordPlayer = gameState.players.find(p => p.identity === Identity.LORD);
@@ -1025,6 +1078,12 @@ export const GameBoard: React.FC = () => {
   // 检查是否可以选择某个玩家作为目标
   const canSelectTarget = (targetPlayer: typeof humanPlayer): boolean => {
     if (!isHumanTurn || gameState.phase !== GamePhase.PLAY) return false;
+
+    // 离间模式：只能选择存活的男性角色
+    if (lijianMode) {
+      return !targetPlayer.isDead && targetPlayer.character.gender === Gender.MALE;
+    }
+
     if (!selectedCardId) return false; // 没有选牌时不能选目标
 
     const selectedCard = humanPlayer.handCards.find(c => c.id === selectedCardId);
@@ -1040,6 +1099,12 @@ export const GameBoard: React.FC = () => {
         selectedCard.name === SpellCardName.FIRE_ATTACK) {
       // 火攻：可以选择任何有手牌的玩家，包括自己
       return !targetPlayer.isDead && targetPlayer.handCards.length > 0;
+    }
+
+    // 铁索连环：可以选择任何存活角色（包括自己），用于进入/解除连环状态
+    if (selectedCard.type === CardType.SPELL &&
+        selectedCard.name === SpellCardName.IRON_CHAIN) {
+      return !targetPlayer.isDead;
     }
 
     // 不能选择其他玩家作为目标（装备牌和火攻已经处理过了）
@@ -1083,6 +1148,12 @@ export const GameBoard: React.FC = () => {
   // 检查是否应该显示为不可选状态（灰色）- 用于视觉反馈
   const isTargetUnselectable = (targetPlayer: typeof humanPlayer): boolean => {
     if (!isHumanTurn || gameState.phase !== GamePhase.PLAY) return false;
+
+    // 离间模式：非男性或已阵亡的目标置灰
+    if (lijianMode) {
+      return targetPlayer.isDead || targetPlayer.character.gender !== Gender.MALE;
+    }
+
     if (!selectedCardId) return false; // 没有选牌时不显示灰色
     if (targetPlayer.id === humanPlayer.id) return false; // 自己不显示灰色
     if (targetPlayer.isDead) return false; // 已死亡玩家不显示灰色
@@ -1125,6 +1196,31 @@ export const GameBoard: React.FC = () => {
       isHumanTurn,
     }, 'info', { uiId: `player.avatar:${playerId}` });
 
+    // 离间模式：选择两名男性角色
+    if (lijianMode) {
+      if (!targetPlayer || targetPlayer.isDead) return;
+      if (targetPlayer.character.gender !== Gender.MALE) {
+        uiLogger.event('ui.action.rejected', {
+          action: 'lijianTarget',
+          reason: 'target_not_male',
+          playerId,
+        }, 'warn', { uiId: `player.avatar:${playerId}` });
+        return;
+      }
+      if (selectedTargetIds.includes(playerId)) {
+        selectTarget(playerId);
+      } else if (selectedTargetIds.length < 2) {
+        selectTarget(playerId);
+      } else {
+        uiLogger.event('ui.action.rejected', {
+          action: 'lijianTarget',
+          reason: 'already_two_targets',
+          playerId,
+        }, 'warn', { uiId: `player.avatar:${playerId}` });
+      }
+      return;
+    }
+
     if (!isHumanTurn || gameState.phase !== GamePhase.PLAY) {
       uiLogger.event('ui.action.rejected', {
         action: 'selectTarget',
@@ -1151,11 +1247,12 @@ export const GameBoard: React.FC = () => {
       return;
     }
 
-    // 火攻可以选择自己，其他非装备牌不能选择自己
+    // 火攻和铁索连环可以选择自己，其他非装备牌不能选择自己
     if (playerId === humanPlayer.id) {
       if (selectedCard?.type === CardType.SPELL &&
-          selectedCard?.name === SpellCardName.FIRE_ATTACK) {
-        // 火攻可以选择自己，继续处理
+          (selectedCard?.name === SpellCardName.FIRE_ATTACK ||
+            selectedCard?.name === SpellCardName.IRON_CHAIN)) {
+        // 火攻/铁索连环可以选择自己，继续处理
       } else {
         uiLogger.event('ui.action.rejected', {
           action: 'selectTarget',
@@ -1212,6 +1309,20 @@ export const GameBoard: React.FC = () => {
         // 先清空所有选择，再选择新目标
         clearTarget();
         selectTarget(playerId);
+      }
+    } else if (selectedCard?.name === SpellCardName.IRON_CHAIN) {
+      // 铁索连环：最多选择2个目标
+      if (selectedTargetIds.includes(playerId)) {
+        selectTarget(playerId);
+      } else if (selectedTargetIds.length < 2) {
+        selectTarget(playerId);
+      } else {
+        uiLogger.event('ui.action.rejected', {
+          action: 'selectTarget',
+          reason: 'iron_chain_max_two_targets',
+          playerId,
+          cardId: selectedCardId,
+        }, 'warn', { uiId: `player.avatar:${playerId}` });
       }
     } else {
       // 其他卡牌使用原来的toggle逻辑
@@ -1310,6 +1421,16 @@ export const GameBoard: React.FC = () => {
     gameState.phase === GamePhase.PLAY &&
     !humanPlayer.isDead;
 
+  // 离间（貂蝉）：弃置一张牌，令两名存活男性角色决斗
+  const hasLijian = hasSkill(humanPlayer, SkillId.LIJIAN);
+  const lijianMaleTargets = opponents.filter(p => !p.isDead && p.character.gender === Gender.MALE);
+  const canUseLijian = hasLijian &&
+    isHumanTurn &&
+    gameState.phase === GamePhase.PLAY &&
+    !humanPlayer.isDead &&
+    humanPlayer.handCards.length > 0 &&
+    lijianMaleTargets.length >= 2;
+
   // 计算需要弃置的牌数
   const getDiscardInfo = () => {
     if (!isHumanTurn || gameState.phase !== GamePhase.DISCARD) return null;
@@ -1324,6 +1445,9 @@ export const GameBoard: React.FC = () => {
   const isCardPlayable = (card: typeof humanPlayer.handCards[0]): boolean => {
     // 如果不是自己的回合或不在出牌阶段，卡牌不可用
     if (!isHumanTurn || gameState.phase !== GamePhase.PLAY) return false;
+
+    // 离间模式：任意手牌都可以选为弃置牌
+    if (lijianMode) return true;
 
     // 检查是否是"杀"卡牌（包括普通杀、雷杀、火杀）
     const isAttackCard = card.type === CardType.BASIC &&
@@ -1835,6 +1959,26 @@ export const GameBoard: React.FC = () => {
                   苦肉
                 </button>
               )}
+
+              {/* 离间（貂蝉）：弃置一张牌，令两名男性角色决斗 */}
+              {hasLijian && (
+                <button
+                  className="action-btn btn-skill player-skill-btn"
+                  data-ui="action.lijian"
+                  disabled={!canUseLijian || lijianMode}
+                  onClick={() => {
+                    uiLogger.withTrace('ui.useSkill', { skillId: SkillId.LIJIAN }, () => {
+                      setLijianMode(true);
+                      selectCard(null);
+                      clearTarget();
+                      return true;
+                    });
+                  }}
+                  title="发动【离间】：弃置一张牌，令两名男性角色决斗"
+                >
+                  离间
+                </button>
+              )}
             </div>
 
             <div className="hand-cards-section">
@@ -1870,6 +2014,18 @@ export const GameBoard: React.FC = () => {
 
                     return null;
                   })()
+                )}
+
+                {/* 响应阶段提示（无懈可击） - 任意玩家都可打出无懈可击抵消锦囊牌 */}
+                {isHumanNullifyPrompt && humanNullifyCard && pendingNullify && (
+                  <ResponseNotice
+                    title={`${nullifySourcePlayer?.character.name || '某玩家'} 使用了【${pendingNullify.request.cardName}】`}
+                    hint="是否打出【无懈可击】抵消该锦囊牌？"
+                    onConfirm={() => respondToAttack(humanNullifyCard.id)}
+                    onCancel={() => respondToAttack()}
+                    confirmText="打出无懈可击"
+                    cancelText="不使用"
+                  />
                 )}
 
                 {/* 响应阶段提示（南蛮入侵） */}
@@ -2031,47 +2187,84 @@ export const GameBoard: React.FC = () => {
                   })()
                 )}
 
-                {/* 出牌按钮 */}
+                {/* 出牌按钮 / 离间确认 */}
                 {isHumanTurn && gameState.phase === GamePhase.PLAY && (
                   <div className="action-buttons" data-ui="action.buttons" data-ui-layout="region">
-                    <button
-                      className="action-btn btn-play"
-                      data-ui="action.play"
-                      onClick={handlePlayCard}
-                      disabled={!canPlaySelectedCard()}
-                      title={!selectedCardId ? '请选择一张牌' :
-                             (cardNeedsTarget(humanPlayer.handCards.find(c => c.id === selectedCardId)!) && selectedTargetIds.length === 0)
-                               ? '请选择目标'
-                               : '出牌'}
-                    >
-                      出牌
-                    </button>
-                    {/* 技能转换出牌（武圣/龙胆当杀、国色当乐不思蜀） */}
-                    {getTransformableAsCardName() && (
-                      <button
-                        className="action-btn btn-play"
-                        data-ui="action.transform"
-                        onClick={handleTransformPlay}
-                        title={`发动技能，将选中牌当作【${getTransformableAsCardName()}】使用`}
-                      >
-                        当作【{getTransformableAsCardName()}】
-                      </button>
+                    {lijianMode ? (
+                      <>
+                        <div className="lijian-hint" data-ui="lijian.hint">
+                          离间：{selectedCardId ? '已选弃置牌' : '请选择要弃置的手牌'}，男性目标 {selectedTargetIds.length}/2
+                        </div>
+                        <button
+                          className="action-btn btn-play"
+                          data-ui="action.lijian.confirm"
+                          disabled={!selectedCardId || selectedTargetIds.length !== 2}
+                          onClick={() => {
+                            if (!selectedCardId || selectedTargetIds.length !== 2) return;
+                            const success = useLijian(selectedCardId, selectedTargetIds);
+                            if (success) {
+                              setLijianMode(false);
+                              selectCard(null);
+                              clearTarget();
+                            }
+                          }}
+                        >
+                          确定离间
+                        </button>
+                        <button
+                          className="action-btn btn-end"
+                          data-ui="action.lijian.cancel"
+                          onClick={() => {
+                            setLijianMode(false);
+                            selectCard(null);
+                            clearTarget();
+                          }}
+                        >
+                          取消
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          className="action-btn btn-play"
+                          data-ui="action.play"
+                          onClick={handlePlayCard}
+                          disabled={!canPlaySelectedCard()}
+                          title={!selectedCardId ? '请选择一张牌' :
+                                 (cardNeedsTarget(humanPlayer.handCards.find(c => c.id === selectedCardId)!) && selectedTargetIds.length === 0)
+                                   ? '请选择目标'
+                                   : '出牌'}
+                        >
+                          出牌
+                        </button>
+                        {/* 技能转换出牌（武圣/龙胆当杀、国色当乐不思蜀） */}
+                        {getTransformableAsCardName() && (
+                          <button
+                            className="action-btn btn-play"
+                            data-ui="action.transform"
+                            onClick={handleTransformPlay}
+                            title={`发动技能，将选中牌当作【${getTransformableAsCardName()}】使用`}
+                          >
+                            当作【{getTransformableAsCardName()}】
+                          </button>
+                        )}
+                        <button
+                          className="action-btn btn-end"
+                          data-ui="action.end-turn"
+                          onClick={() => {
+                            uiLogger.withTrace('ui.endTurn', {
+                              round: gameState.round,
+                              phase: gameState.phase,
+                            }, () => {
+                              endTurn();
+                              return true;
+                            });
+                          }}
+                        >
+                          结束回合
+                        </button>
+                      </>
                     )}
-                    <button
-                      className="action-btn btn-end"
-                      data-ui="action.end-turn"
-                      onClick={() => {
-                        uiLogger.withTrace('ui.endTurn', {
-                          round: gameState.round,
-                          phase: gameState.phase,
-                        }, () => {
-                          endTurn();
-                          return true;
-                        });
-                      }}
-                    >
-                      结束回合
-                    </button>
                   </div>
                 )}
 

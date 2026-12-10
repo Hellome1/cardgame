@@ -235,7 +235,7 @@ export class CharacterManager {
       maxHp: 3,
       hp: 3,
       avatar: '/avatars/diaochan.jpg',
-      skills: [],
+      skills: [SKILLS[SkillId.LIJIAN], SKILLS[SkillId.BIYUE]],
     });
 
     this.addCharacter({

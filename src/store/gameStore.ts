@@ -55,6 +55,7 @@ interface GameStore {
   clearTarget: () => void;
   playCard: (cardId?: string, targetIds?: string[], asCardName?: string) => void;
   useSkill: (skillId: string) => void;  // 发动主动技能（苦肉等）
+  useLijian: (cardId: string, targetIds: string[]) => boolean;  // 离间：弃一张牌令两名男性角色决斗
   endTurn: () => void;
   refreshTimer: () => void;  // 刷新计时器
   discardCard: (cardId: string) => void;
@@ -430,6 +431,39 @@ export const useGameStore = create<GameStore>((set, get) => ({
         skillId,
       });
     }
+  },
+
+  useLijian: (cardId: string, targetIds: string[]) => {
+    const { engine, gameState, logs } = get();
+    if (!engine || !gameState) {
+      logRejected('useLijian', 'engine_not_ready', { cardId, targetIds });
+      return false;
+    }
+
+    const currentPlayer = gameState.players[gameState.currentPlayerIndex];
+    const success = engine.useLijian(currentPlayer.id, cardId, targetIds);
+
+    if (success) {
+      set({
+        gameState: engine.getState(),
+        logs: [`${currentPlayer.character.name} 发动【离间】`, ...logs].slice(0, 50),
+        selectedCardId: null,
+        selectedTargetIds: [],
+      });
+      uiLogger.event('ui.action.done', {
+        action: 'useLijian',
+        playerId: currentPlayer.id,
+        cardId,
+        targetIds,
+      });
+    } else {
+      logRejected('useLijian', 'engine_rejected', {
+        playerId: currentPlayer.id,
+        cardId,
+        targetIds,
+      });
+    }
+    return success;
   },
 
   endTurn: () => {

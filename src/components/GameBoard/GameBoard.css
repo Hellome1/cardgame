@@ -1026,6 +1026,25 @@
   box-shadow: 0 4px 15px rgba(156, 39, 176, 0.4);
 }
 
+/* 游戏资源预览按钮：金色系，与 UI 预览区分 */
+.resource-btn {
+  background: linear-gradient(135deg, #b8860b 0%, #8a6508 100%);
+}
+
+.resource-btn:hover {
+  box-shadow: 0 4px 15px rgba(212, 175, 55, 0.45);
+}
+
+.lijian-hint {
+  align-self: center;
+  font-size: 13px;
+  color: #ffd54f;
+  padding: 4px 12px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+
 .start-buttons {
   display: flex;
   flex-direction: column;

@@ -1,5 +1,5 @@
 import {
-  GameState, Player, Identity, GamePhase,
+  GameState, Player, Identity, GamePhase, Gender,
   ActionRequest, GameAction, Card, CardType, CardSuit, CardColor, BasicCardName, SpellCardName, ResponseType,
   DuelState
 } from '../types/game';
@@ -34,6 +34,7 @@ export class GameEngine {
   private gameStartedFlag: boolean = false; // 游戏是否已开始
   private replay = new ReplayLogger();            // 结构化对局重放日志
   private attacksThisTurn = 0;                    // 本回合使用/打出的杀数量（克己用）
+  private lijianUsedThisTurn = false;             // 本回合是否已发动离间
   private damageDepth = 0;                        // 伤害递归深度（防止技能连锁无限递归）
   private pendingTurnEndResume = false;           // 崩坏回合末濒死结算后需恢复回合流程
 
@@ -197,6 +198,7 @@ export class GameEngine {
         delayedSpells: {},
         isDead: false,
         isAI,
+        isChained: false,
       };
     });
 
@@ -363,6 +365,7 @@ export class GameEngine {
         delayedSpells: {},
         isDead: false,
         isAI,
+        isChained: false,
       };
     });
 
@@ -525,6 +528,7 @@ export class GameEngine {
   private handleTurnStart(): void {
     console.log(`回合开始: ${this.getCurrentPlayer().character.name}`);
     this.attacksThisTurn = 0; // 重置本回合杀计数（克己/杀次数限制）
+    this.lijianUsedThisTurn = false; // 重置离间次数（每回合限一次）
     this.state.phase = GamePhase.JUDGMENT;
     this.processTurn();
   }
@@ -1206,6 +1210,70 @@ export class GameEngine {
 
     console.log(`发动技能失败: 未知或不可主动发动的技能 ${skillId}`);
     return false;
+  }
+
+  // 离间（貂蝉）：出牌阶段限一次，弃置一张牌，令两名男性角色决斗
+  useLijian(playerId: string, cardId: string, targetIds: string[]): boolean {
+    if (this.state.phase !== GamePhase.PLAY) {
+      console.log('发动【离间】失败: 当前不是出牌阶段');
+      return false;
+    }
+
+    const player = this.getCurrentPlayer();
+    if (player.id !== playerId || player.isDead) return false;
+    if (!hasSkill(player, SkillId.LIJIAN)) return false;
+    if (this.lijianUsedThisTurn) {
+      console.log('发动【离间】失败: 本回合已发动过');
+      return false;
+    }
+
+    const card = player.handCards.find(c => c.id === cardId);
+    if (!card) return false;
+
+    if (!Array.isArray(targetIds) || targetIds.length !== 2) return false;
+    const [first, second] = targetIds.map(id => this.state.players.find(p => p.id === id));
+    if (!first || !second || first.id === second.id) return false;
+    const isMale = (p: Player) => p.character.gender === Gender.MALE;
+    if (!isMale(first) || !isMale(second) || first.isDead || second.isDead) return false;
+
+    // 弃置一张牌
+    const cardIndex = player.handCards.findIndex(c => c.id === cardId);
+    player.handCards.splice(cardIndex, 1);
+    this.state.discardPile.push(card);
+    this.saveDiscardPileState(`发动离间弃置${card.name}`, [card]);
+    this.lijianUsedThisTurn = true;
+
+    const logMessage = `${player.character.name} 发动【离间】，弃置【${card.name}】，令 ${first.character.name} 对 ${second.character.name} 使用【决斗】`;
+    console.log(logMessage);
+    this.actionListeners.forEach(listener => listener({
+      action: GameAction.USE_SKILL,
+      playerId: player.id,
+      skillId: SkillId.LIJIAN,
+      cardId: card.id,
+      cardName: card.name,
+      targetIds: [first.id, second.id],
+      logMessage,
+    }));
+    this.replay.log('skill', {
+      playerId: player.id,
+      skillId: SkillId.LIJIAN,
+      effect: `duel ${first.id}->${second.id}`,
+      discardedCard: card.name,
+    });
+
+    // 前端显示一张【决斗】并连线到两个目标
+    this.actionListeners.forEach(listener => listener({
+      action: GameAction.PLAY_CARD,
+      playerId: player.id,
+      cardId: card.id,
+      cardName: '决斗',
+      targetIds: [first.id, second.id],
+      isEffectResult: true,
+    }));
+
+    // 视为 first 对 second 使用【决斗】
+    this.startDuel(first, second);
+    return true;
   }
 
   // 返回可执行该转换的技能ID（不可转换则返回 undefined）
@@ -1911,6 +1979,47 @@ export class GameEngine {
         this.saveDeckState(`${player.character.name}五谷丰登`, this.state.deck);
         return true;
 
+      case SpellCardName.IRON_CHAIN: {
+        // 铁索连环：令1-2名角色横置（进入连环状态）或重置（解除连环状态）
+        const chainTargets = targets.filter(t => t && !t.isDead);
+        if (chainTargets.length === 0 || chainTargets.length > 2) {
+          console.log('【铁索连环】目标数量无效');
+          return false;
+        }
+
+        const chainedNames: string[] = [];
+        const unchainedNames: string[] = [];
+        chainTargets.forEach(t => {
+          if (t.isChained) {
+            t.isChained = false;
+            unchainedNames.push(t.character.name);
+          } else {
+            t.isChained = true;
+            chainedNames.push(t.character.name);
+          }
+        });
+
+        const effectParts: string[] = [];
+        if (chainedNames.length > 0) {
+          effectParts.push(`${chainedNames.join('、')} 进入连环状态`);
+        }
+        if (unchainedNames.length > 0) {
+          effectParts.push(`${unchainedNames.join('、')} 解除连环状态`);
+        }
+
+        console.log(`${player.character.name} 使用【铁索连环】，${effectParts.join('，')}`);
+        this.actionListeners.forEach(listener => listener({
+          action: GameAction.PLAY_CARD,
+          playerId: player.id,
+          cardId: card.id,
+          cardName: card.name,
+          targetIds: chainTargets.map(t => t.id),
+          logMessage: `${player.character.name} 使用【铁索连环】，${effectParts.join('，')}`,
+          isEffectResult: true,
+        }));
+        return true;
+      }
+
       default:
         return false;
     }
@@ -2111,6 +2220,31 @@ export class GameEngine {
     if (this.state.phase === GamePhase.GAME_OVER) {
       console.log('游戏已结束，不再进入下一回合');
       return;
+    }
+
+    // 闭月（貂蝉）：结束阶段摸一张牌
+    if (hasSkill(player, SkillId.BIYUE) && !player.isDead) {
+      if (this.state.deck.length < 1) {
+        this.reshuffleDiscardPile();
+      }
+      const drawResult = this.cardManager.draw(this.state.deck, Math.min(1, this.state.deck.length));
+      player.handCards.push(...drawResult.cards);
+      this.state.deck = drawResult.remaining;
+      this.saveDeckState(`${player.character.name}闭月摸牌`, [...drawResult.cards]);
+
+      const logMessage = `${player.character.name} 发动【闭月】，摸一张牌`;
+      console.log(logMessage);
+      this.actionListeners.forEach(listener => listener({
+        action: GameAction.USE_SKILL,
+        playerId: player.id,
+        skillId: SkillId.BIYUE,
+        logMessage,
+      }));
+      this.replay.log('skill', {
+        playerId: player.id,
+        skillId: SkillId.BIYUE,
+        effect: 'draw+1',
+      });
     }
 
     // 崩坏（董卓）：回合结束时若体力不是全场最低则失去1点体力
@@ -3818,20 +3952,31 @@ export class GameEngine {
     // 如果锦囊牌是人类玩家打出的，不提示人类玩家使用无懈可击（自己不能无懈自己的锦囊）
     // 直接让AI玩家决定是否使用无懈可击
 
-    // 检查所有AI玩家是否有无懈可击（排除锦囊牌使用者自己）
+    // 检查所有其他存活玩家（含人类）是否持有无懈可击（排除锦囊牌使用者自己）
     const otherPlayers = this.state.players.filter(p =>
-      p.id !== sourcePlayer.id && !p.isDead && p.isAI
+      p.id !== sourcePlayer.id && !p.isDead
+    );
+
+    // 人类玩家持有的无懈可击：需要等待人类玩家决定（由 UI 计时超时或点击处理）
+    const humanHolders = otherPlayers.filter(p =>
+      !p.isAI && p.handCards.some(c => c.name === SpellCardName.NULLIFICATION)
     );
 
     // 检查是否有AI玩家有无懈可击
     const playersWithNullification = otherPlayers.filter(player =>
-      player.handCards.some(c => c.name === SpellCardName.NULLIFICATION)
+      player.isAI && player.handCards.some(c => c.name === SpellCardName.NULLIFICATION)
     );
 
-    // 如果没有AI玩家有无懈可击，立即执行锦囊牌效果
-    if (playersWithNullification.length === 0) {
-      console.log(`没有AI玩家有无懈可击，【${spellCard.name}】立即生效`);
+    // 没有任何玩家有无懈可击，立即执行锦囊牌效果
+    if (playersWithNullification.length === 0 && humanHolders.length === 0) {
+      console.log(`没有玩家有无懈可击，【${spellCard.name}】立即生效`);
       this.resolveSpellCardEffect();
+      return;
+    }
+
+    // 只有人类玩家持有无懈可击：等待人类玩家响应，不自动结算
+    if (playersWithNullification.length === 0) {
+      console.log(`等待人类玩家决定是否使用无懈可击，【${spellCard.name}】暂未生效`);
       return;
     }
 
@@ -3868,7 +4013,11 @@ export class GameEngine {
         }
       }
 
-      // 没有AI打出无懈可击，执行锦囊牌效果
+      // 没有AI打出无懈可击
+      if (humanHolders.length > 0) {
+        console.log(`AI未使用无懈可击，等待人类玩家响应，【${spellCard.name}】暂未生效`);
+        return;
+      }
       console.log(`没有AI使用无懈可击，【${spellCard.name}】生效`);
       this.resolveSpellCardEffect();
     }, 800); // 缩短延迟时间从1500ms到800ms

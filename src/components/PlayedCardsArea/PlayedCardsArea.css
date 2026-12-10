@@ -1,11 +1,13 @@
-/* 出牌显示区域 - 位于玩家手牌上方 */
+/* 出牌显示区域 - 居中于牌桌，卡牌尺寸小于手牌 */
 .played-cards-area {
   position: fixed;
-  bottom: 280px;
-  left: 200px;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   z-index: 100;
-  width: 500px;
-  height: 120px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
   pointer-events: none; /* 不阻挡点击事件 */
 }
 
@@ -16,6 +18,28 @@
   left: 0;
   transition: transform 0.3s ease-out, opacity 0.5s ease-out;
   animation: playedCardAppear 0.3s ease-out; /* 入场动画 */
+}
+
+/* 普通出牌卡：横向排列并缩小，卡牌宽 120px → 约 74px */
+.played-cards-area .played-card-item {
+  position: relative;
+  top: auto;
+  left: auto;
+  flex: 0 0 auto;
+  width: 78px;
+  height: 150px;
+  margin-left: 8px;
+}
+
+.played-cards-area .played-card-item:first-child {
+  margin-left: 0;
+}
+
+/* 缩小卡片本体（保持标签可读） */
+.played-cards-area .played-card-wrapper {
+  width: 120px;
+  transform: scale(0.62);
+  transform-origin: top left;
 }
 
 /* 出牌卡片入场动画 */
@@ -47,6 +71,13 @@
   padding: 2px 8px;
   border-radius: 4px;
   color: #fff;
+}
+
+/* 缩小后标签字号补偿，视觉约 12px */
+.played-cards-area .played-card-label {
+  font-size: 19px;
+  padding: 2px 6px;
+  margin-top: 4px;
 }
 
 /* 出牌玩家名称 */

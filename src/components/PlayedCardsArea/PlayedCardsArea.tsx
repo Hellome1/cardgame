@@ -17,7 +17,6 @@ export interface PlayedCardInfo {
 interface PlayedCardsAreaProps {
   playedCards: PlayedCardInfo[];
   maxDisplayCount?: number; // 最多显示的牌数，默认5张
-  cardSpacing?: number; // 卡片间距（像素），默认90
 }
 
 /**
@@ -27,7 +26,6 @@ interface PlayedCardsAreaProps {
 export const PlayedCardsArea: React.FC<PlayedCardsAreaProps> = ({
   playedCards,
   maxDisplayCount = 5,
-  cardSpacing = 90,
 }) => {
   // 过滤出普通出牌（非火攻展示牌）
   const normalCards = playedCards.filter(item => !item.isFireAttackShown);
@@ -43,10 +41,7 @@ export const PlayedCardsArea: React.FC<PlayedCardsAreaProps> = ({
           <div
             key={item.id}
             className="played-card-item"
-            style={{
-              transform: `translateX(${index * cardSpacing}px)`,
-              zIndex: normalCards.length - index,
-            }}
+            style={{ zIndex: index + 1 }}
           >
             <div className="played-card-wrapper">
               <Card

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Identity, CardType, CardSuit, Card, Character } from '../../types/game';
 import { CharacterManager } from '../../game/CharacterManager';
 import { CardManager } from '../../game/CardManager';
@@ -16,6 +16,45 @@ export interface DebugConfig {
     initialHandCards: string[];  // 卡牌ID列表（用于显示）
     initialHandCardNames?: string[];  // 卡牌名称列表（用于实际发牌）
   }[];
+}
+
+// 调试配置历史记录：保存在 localStorage，下次打开自动还原上一次选择
+const DEBUG_HISTORY_KEY = 'debug_setup_history_v1';
+const DEBUG_HISTORY_LIMIT = 5;
+
+interface SavedCardInfo {
+  name: string;
+  suit: CardSuit;
+  number: number;
+}
+
+interface SavedDebugConfig {
+  savedAt: number;
+  playerCount: number;
+  players: {
+    characterId: string;
+    identity: Identity;
+    cards: SavedCardInfo[];
+  }[];
+}
+
+function loadDebugHistory(): SavedDebugConfig[] {
+  try {
+    const raw = localStorage.getItem(DEBUG_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDebugHistory(history: SavedDebugConfig[]) {
+  try {
+    localStorage.setItem(DEBUG_HISTORY_KEY, JSON.stringify(history.slice(0, DEBUG_HISTORY_LIMIT)));
+  } catch {
+    // 存储不可用时忽略（隐私模式等）
+  }
 }
 
 // 花色显示
@@ -90,7 +129,10 @@ export const DebugSetup: React.FC<DebugSetupProps> = ({ onStartDebug, onCancel }
     return { basicCards, spellCards, equipmentCards };
   }, [fullDeck]);
 
-  const [playerCount, setPlayerCount] = useState(2);
+  const [playerCount, setPlayerCount] = useState(() => {
+    const last = loadDebugHistory()[0];
+    return last?.playerCount ?? 2;
+  });
   
   // 使用 useMemo 计算初始玩家状态，确保使用同一个 fullDeck
   const initialPlayers = useMemo(() => {
@@ -133,13 +175,110 @@ export const DebugSetup: React.FC<DebugSetupProps> = ({ onStartDebug, onCancel }
     ];
   }, [fullDeck, allCharacters]);
 
-  const [players, setPlayers] = useState(initialPlayers);
+  // 将历史记录中的手牌（按名称/花色/点数）映射回本次新建的牌堆
+  const restorePlayersFromConfig = (config: SavedDebugConfig) => {
+    const usedCardIds = new Set<string>();
+    return config.players.slice(0, config.playerCount).map((savedPlayer) => {
+      const selectedCards: string[] = [];
+      const selectedCardNames: string[] = [];
+      savedPlayer.cards.forEach((savedCard) => {
+        const matched = fullDeck.find(c =>
+          !usedCardIds.has(c.id) &&
+          c.name === savedCard.name &&
+          c.suit === savedCard.suit &&
+          c.number === savedCard.number
+        ) || fullDeck.find(c => !usedCardIds.has(c.id) && c.name === savedCard.name);
+        if (matched) {
+          usedCardIds.add(matched.id);
+          selectedCards.push(matched.id);
+          selectedCardNames.push(matched.name);
+        }
+      });
+      return {
+        characterId: savedPlayer.characterId,
+        identity: savedPlayer.identity,
+        selectedCards,
+        selectedCardNames,
+      };
+    });
+  };
+
+  const [players, setPlayers] = useState(() => {
+    const last = loadDebugHistory()[0];
+    if (last) {
+      const restored = restorePlayersFromConfig(last);
+      if (restored.length === last.playerCount && restored.every(p => p.characterId)) {
+        return restored;
+      }
+    }
+    return initialPlayers;
+  });
 
   // 当前选中的玩家索引
   const [selectedPlayerIndex, setSelectedPlayerIndex] = useState(0);
   
   // 当前选中的栏目：'character' 或 'cards'
   const [activeTab, setActiveTab] = useState<'character' | 'cards'>('character');
+
+  // 历史记录列表
+  const [history, setHistory] = useState<SavedDebugConfig[]>(() => loadDebugHistory());
+
+  // 配置变化时自动记录历史，下次打开调试模式即可还原上一次选择
+  useEffect(() => {
+    if (players.length === 0) return;
+    const config: SavedDebugConfig = {
+      savedAt: Date.now(),
+      playerCount,
+      players: players.map(p => ({
+        characterId: p.characterId,
+        identity: p.identity,
+        cards: p.selectedCards
+          .map(id => fullDeck.find(c => c.id === id))
+          .filter((card): card is Card => card !== undefined)
+          .map(card => ({ name: card.name, suit: card.suit, number: card.number })),
+      })),
+    };
+
+    const existing = loadDebugHistory();
+    const signature = JSON.stringify(config.players) + '|' + config.playerCount;
+    const lastSignature = existing[0]
+      ? JSON.stringify(existing[0].players) + '|' + existing[0].playerCount
+      : '';
+    if (signature === lastSignature) return;
+
+    const next = [config, ...existing].slice(0, DEBUG_HISTORY_LIMIT);
+    saveDebugHistory(next);
+    setHistory(next);
+  }, [players, playerCount, fullDeck]);
+
+  const applyHistory = (index: number) => {
+    const config = history[index];
+    if (!config) return;
+    const restored = restorePlayersFromConfig(config);
+    if (restored.length === 0 || restored.some(p => !p.characterId)) {
+      alert('该历史记录包含已不存在的武将，无法还原');
+      return;
+    }
+    setPlayerCount(config.playerCount);
+    setPlayers(restored);
+    setSelectedPlayerIndex(0);
+  };
+
+  const clearHistory = () => {
+    saveDebugHistory([]);
+    setHistory([]);
+  };
+
+  const formatHistoryLabel = (config: SavedDebugConfig) => {
+    const time = new Date(config.savedAt).toLocaleTimeString('zh-CN', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const names = config.players
+      .map(p => allCharacters.find(c => c.id === p.characterId)?.name || '?')
+      .join('/');
+    return `${time} · ${config.playerCount}人 · ${names}`;
+  };
 
   const handleCharacterSelect = (characterId: string) => {
     const newPlayers = [...players];
@@ -272,6 +411,37 @@ export const DebugSetup: React.FC<DebugSetupProps> = ({ onStartDebug, onCancel }
         <div className="debug-setup-content">
           {/* 左侧：玩家列表 */}
           <div className="debug-setup-left">
+            {/* 历史记录：选择后还原该次配置 */}
+            {history.length > 0 && (
+              <div className="debug-history">
+                <label>历史记录</label>
+                <select
+                  data-ui="debug.history.select"
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value === '') return;
+                    applyHistory(Number(e.target.value));
+                  }}
+                  title="选择历史记录还原上一次的配置"
+                >
+                  <option value="">还原历史配置…</option>
+                  {history.map((config, index) => (
+                    <option key={`${config.savedAt}-${index}`} value={index}>
+                      {formatHistoryLabel(config)}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="history-clear"
+                  data-ui="debug.history.clear"
+                  onClick={clearHistory}
+                  title="清空历史记录"
+                >
+                  清空
+                </button>
+              </div>
+            )}
+
             <div className="player-count-selector">
               <label>玩家人数：</label>
               <select value={playerCount} onChange={(e) => handlePlayerCountChange(Number(e.target.value))}>
