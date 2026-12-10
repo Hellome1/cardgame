@@ -231,6 +231,28 @@
   margin-bottom: 2px;
 }
 
+/* 武将技能标签 */
+.player-skills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  margin: 2px 0;
+  max-width: 120px;
+}
+
+.player-skill-tag {
+  font-size: 9px;
+  line-height: 14px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(156, 39, 176, 0.35);
+  border: 1px solid rgba(186, 104, 200, 0.6);
+  color: #e1bee7;
+  cursor: help;
+  white-space: nowrap;
+}
+
 /* 右侧边栏 - 体力（纵向排列） */
 .player-hp-vertical {
   display: flex;

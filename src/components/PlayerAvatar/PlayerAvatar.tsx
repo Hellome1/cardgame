@@ -100,7 +100,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   };
 
   return (
-    <div className="player-avatar-wrapper">
+    <div className="player-avatar-wrapper" data-ui={`player.avatar:${player.id}`}>
       <div
         ref={setRef}
         className={`player-avatar${isCurrentTurn ? ' current-turn' : ''}${isSelected ? ' selected' : ''}${player.isDead ? ' dead' : ''}${isHuman ? ' human' : ''}${isSelectable ? ' selectable' : ''}${isUnselectable ? ' unselectable' : ''}`}
@@ -144,6 +144,16 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           <div className={`avatar-image ${isLord ? 'lord-avatar' : ''}`}>
             {player.character.name[0]}
           </div>
+          {/* 武将技能（hover 显示描述） */}
+          {player.character.skills.length > 0 && (
+            <div className="player-skills">
+              {player.character.skills.map(skill => (
+                <span key={skill.id} className="player-skill-tag" title={`${skill.name}：${skill.description}`}>
+                  {skill.name}
+                </span>
+              ))}
+            </div>
+          )}
           <div className="player-cards">手牌: {player.handCards.length}</div>
         </div>
 

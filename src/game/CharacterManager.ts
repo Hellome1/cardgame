@@ -1,4 +1,5 @@
 import { Character, Kingdom, Gender } from '../types/game';
+import { SKILLS, SkillId } from './Skills';
 
 export class CharacterManager {
   private static instance: CharacterManager;
@@ -22,7 +23,7 @@ export class CharacterManager {
       maxHp: 4,
       hp: 4,
       avatar: '/avatars/caocao.png',
-      skills: [],
+      skills: [SKILLS[SkillId.JIANXIONG]],
     });
 
     this.addCharacter({
@@ -33,7 +34,7 @@ export class CharacterManager {
       maxHp: 3,
       hp: 3,
       avatar: '/avatars/simayi.png',
-      skills: [],
+      skills: [SKILLS[SkillId.FANKUI]],
     });
 
     this.addCharacter({
@@ -44,7 +45,7 @@ export class CharacterManager {
       maxHp: 4,
       hp: 4,
       avatar: '/avatars/xiahoudun.png',
-      skills: [],
+      skills: [SKILLS[SkillId.GANGLIE]],
     });
 
     this.addCharacter({
@@ -55,7 +56,7 @@ export class CharacterManager {
       maxHp: 4,
       hp: 4,
       avatar: '/avatars/zhangliao.png',
-      skills: [],
+      skills: [SKILLS[SkillId.TUXI]],
     });
 
     // 蜀国武将
@@ -78,7 +79,7 @@ export class CharacterManager {
       maxHp: 4,
       hp: 4,
       avatar: '/avatars/guanyu.png',
-      skills: [],
+      skills: [SKILLS[SkillId.WUSHENG]],
     });
 
     this.addCharacter({
@@ -89,7 +90,7 @@ export class CharacterManager {
       maxHp: 4,
       hp: 4,
       avatar: '/avatars/zhangfei.png',
-      skills: [],
+      skills: [SKILLS[SkillId.PAOXIAO]],
     });
 
     this.addCharacter({
@@ -100,7 +101,7 @@ export class CharacterManager {
       maxHp: 3,
       hp: 3,
       avatar: '/avatars/zhugeliang.png',
-      skills: [],
+      skills: [SKILLS[SkillId.KONGCHENG]],
     });
 
     this.addCharacter({
@@ -111,7 +112,7 @@ export class CharacterManager {
       maxHp: 4,
       hp: 4,
       avatar: '/avatars/zhaoyun.png',
-      skills: [],
+      skills: [SKILLS[SkillId.LONGDAN]],
     });
 
     this.addCharacter({
@@ -122,7 +123,7 @@ export class CharacterManager {
       maxHp: 4,
       hp: 4,
       avatar: '/avatars/machao.png',
-      skills: [],
+      skills: [SKILLS[SkillId.MASHU]],
     });
 
     // 吴国武将
@@ -145,7 +146,7 @@ export class CharacterManager {
       maxHp: 3,
       hp: 3,
       avatar: '/avatars/zhouyu.png',
-      skills: [],
+      skills: [SKILLS[SkillId.YINGZI]],
     });
 
     this.addCharacter({
@@ -156,7 +157,7 @@ export class CharacterManager {
       maxHp: 4,
       hp: 4,
       avatar: '/avatars/lumeng.png',
-      skills: [],
+      skills: [SKILLS[SkillId.KEJI]],
     });
 
     this.addCharacter({
@@ -167,7 +168,7 @@ export class CharacterManager {
       maxHp: 4,
       hp: 4,
       avatar: '/avatars/huanggai.png',
-      skills: [],
+      skills: [SKILLS[SkillId.KUROU]],
     });
 
     this.addCharacter({
@@ -178,7 +179,7 @@ export class CharacterManager {
       maxHp: 3,
       hp: 3,
       avatar: '/avatars/daqiao.png',
-      skills: [],
+      skills: [SKILLS[SkillId.GUOSE]],
     });
 
     this.addCharacter({
@@ -189,7 +190,7 @@ export class CharacterManager {
       maxHp: 3,
       hp: 3,
       avatar: '/avatars/sunshangxiang.png',
-      skills: [],
+      skills: [SKILLS[SkillId.XIAOJI]],
     });
 
     this.addCharacter({
@@ -200,7 +201,7 @@ export class CharacterManager {
       maxHp: 3,
       hp: 3,
       avatar: '/avatars/luxun.png',
-      skills: [],
+      skills: [SKILLS[SkillId.QIANXUN]],
     });
 
     // 群雄武将
@@ -212,7 +213,7 @@ export class CharacterManager {
       maxHp: 4,
       hp: 4,
       avatar: '/avatars/lvbu.png',
-      skills: [],
+      skills: [SKILLS[SkillId.WUSHUANG]],
     });
 
     this.addCharacter({
@@ -256,7 +257,7 @@ export class CharacterManager {
       maxHp: 8,
       hp: 8,
       avatar: '/avatars/dongzhuo.png',
-      skills: [],
+      skills: [SKILLS[SkillId.BENGHUAI]],
     });
 
     this.addCharacter({

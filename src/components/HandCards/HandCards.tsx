@@ -52,25 +52,34 @@ export const HandCards: React.FC<HandCardsProps> = ({
   const cardWidth = 120; // 单张牌宽度（与Card组件一致）
   const defaultGap = 10; // 默认间隙（不堆叠）
 
-  // 动态获取容器宽度
+  // 动态获取容器宽度（监听容器自身尺寸变化，而不只是窗口 resize）
   useEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+
     const updateWidth = () => {
-      if (containerRef.current) {
-        const width = containerRef.current.clientWidth;
-        setContainerWidth(width);
-      }
+      setContainerWidth(element.clientWidth);
     };
 
     updateWidth();
     window.addEventListener('resize', updateWidth);
-    return () => window.removeEventListener('resize', updateWidth);
+
+    const observer = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(updateWidth)
+      : null;
+    observer?.observe(element);
+
+    return () => {
+      window.removeEventListener('resize', updateWidth);
+      observer?.disconnect();
+    };
   }, []);
 
-  // 防御性检查：确保 humanPlayer 有效（在hooks之后）
-  if (!humanPlayer) {
-    console.warn('HandCards: humanPlayer is undefined');
-    return <div className="hand-cards-error">玩家数据加载中...</div>;
-  }
+  // 手牌内容签名：引擎会原地 push/splice handCards，数组引用不变，
+  // 仅靠 cards 引用做 memo 依赖会导致新增手牌不渲染
+  const cardIdsKey = Array.isArray(cards)
+    ? cards.filter(card => card && card.id).map(card => card.id).join('|')
+    : '';
 
   // 计算每张牌的偏移量
   const cardPositions = useMemo(() => {
@@ -117,7 +126,13 @@ export const HandCards: React.FC<HandCardsProps> = ({
       isStacked: true, // 标记为堆叠状态
       zIndex: index,
     }));
-  }, [cards, containerWidth]);
+  }, [cards, cardIdsKey, containerWidth]);
+
+  // 防御性检查放在所有 hooks 之后，避免违反 Hooks 调用顺序
+  if (!humanPlayer) {
+    console.warn('HandCards: humanPlayer is undefined');
+    return <div className="hand-cards-error">玩家数据加载中...</div>;
+  }
 
   const isPlayPhase = gamePhase === GamePhase.PLAY;
   const isDiscardPhase = gamePhase === GamePhase.DISCARD;
@@ -154,6 +169,8 @@ export const HandCards: React.FC<HandCardsProps> = ({
   return (
     <div 
       className="hand-cards-container" 
+      data-ui="hand.cards"
+      data-ui-layout="region"
       ref={containerRef}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
@@ -238,6 +255,7 @@ export const HandCards: React.FC<HandCardsProps> = ({
         return (
           <div
             key={card.id}
+            data-ui={`hand.card:${card.id}`}
             className={`hand-card-wrapper ${position.isStacked ? 'stacked' : ''} ${isSelected ? 'selected' : ''}`}
             style={{
               left: position.offset,

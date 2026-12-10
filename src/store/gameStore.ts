@@ -1,6 +1,12 @@
 import { create } from 'zustand';
 import { GameState, GameAction, GamePhase, ResponseType, SpellCardName, CardType, BasicCardName } from '../types/game';
 import { GameEngine } from '../game/GameEngine';
+import { uiLogger } from '../utils/UILogger';
+
+// 记录被拒绝的操作，便于回答"我点了但没反应"
+const logRejected = (action: string, reason: string, data: Record<string, unknown> = {}) => {
+  uiLogger.event('action.rejected', { action, reason, ...data }, 'warn');
+};
 
 // 模块级别的标志，确保 initGame 只执行一次
 let hasInitialized = false;
@@ -47,7 +53,8 @@ interface GameStore {
   selectCard: (cardId: string | null) => void;
   selectTarget: (playerId: string) => void;
   clearTarget: () => void;
-  playCard: (cardId?: string, targetIds?: string[]) => void;
+  playCard: (cardId?: string, targetIds?: string[], asCardName?: string) => void;
+  useSkill: (skillId: string) => void;  // 发动主动技能（苦肉等）
   endTurn: () => void;
   refreshTimer: () => void;  // 刷新计时器
   discardCard: (cardId: string) => void;
@@ -103,6 +110,18 @@ export const useGameStore = create<GameStore>((set, get) => ({
         return;
       }
 
+      // 记录引擎动作，和 UI 点击通过 traceId 串联
+      uiLogger.event('game.action', {
+        action: action.action,
+        playerId: action.playerId,
+        playerName: actingPlayer.character.name,
+        cardId: action.cardId,
+        cardName: action.cardName,
+        targetIds: action.targetIds,
+        isEffectResult: action.isEffectResult,
+        isResponse: action.isResponse,
+      });
+
       switch (action.action) {
         case GameAction.PLAY_CARD: {
           // 如果是锦囊牌效果执行后的结果通知，跳过默认日志生成
@@ -135,6 +154,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
           }
           break;
         }
+        case GameAction.USE_SKILL:
+          // 技能发动日志（引擎已提供详细消息，如"发动【苦肉】，失去1点体力，摸两张牌"）
+          logMessage = action.logMessage || `${actingPlayer.character.name} 发动了技能`;
+          break;
         case GameAction.END_TURN:
           logMessage = `${actingPlayer.character.name} 结束回合`;
           break;
@@ -247,6 +270,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
     set({ selectedCardId: cardId });
+    uiLogger.event('ui.selectCard', {
+      cardId,
+      previousCardId: selectedCardId,
+    });
   },
 
   selectTarget: (playerId: string) => {
@@ -255,7 +282,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const currentPlayer = gameState.players[gameState.currentPlayerIndex];
       const targetPlayer = gameState.players.find(p => p.id === playerId);
       if (targetPlayer) {
-        if (selectedTargetIds.includes(playerId)) {
+        const isDeselect = selectedTargetIds.includes(playerId);
+        if (isDeselect) {
           console.log(`玩家 ${currentPlayer.character.name} 取消选择了目标武将: ${targetPlayer.character.name}`);
           set({
             selectedTargetIds: selectedTargetIds.filter(id => id !== playerId)
@@ -266,6 +294,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
             selectedTargetIds: [...selectedTargetIds, playerId]
           });
         }
+        uiLogger.event('ui.selectTarget', {
+          playerId,
+          targetName: targetPlayer.character.name,
+          selected: !isDeselect,
+          selectedTargetIds: isDeselect
+            ? selectedTargetIds.filter(id => id !== playerId)
+            : [...selectedTargetIds, playerId],
+        });
       }
     }
   },
@@ -274,26 +310,34 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({ selectedTargetIds: [] });
   },
 
-  playCard: (cardId?: string, targetIds?: string[]) => {
+  playCard: (cardId?: string, targetIds?: string[], asCardName?: string) => {
     const { engine, selectedCardId: storeCardId, selectedTargetIds: storeTargetIds, gameState, attackCountThisTurn } = get();
-    if (!engine || !gameState) return;
+    if (!engine || !gameState) {
+      logRejected('playCard', 'engine_not_ready');
+      return;
+    }
 
     const finalCardId = cardId || storeCardId;
     let finalTargetIds = targetIds || storeTargetIds;
 
-    if (!finalCardId) return;
+    if (!finalCardId) {
+      logRejected('playCard', 'no_card_selected', { targetIds: finalTargetIds });
+      return;
+    }
 
     const currentPlayer = gameState.players[gameState.currentPlayerIndex];
 
-    // 检查是否是杀，且是否超过使用限制
+    // 检查是否是杀（含技能转换出的杀），且是否超过使用限制（诸葛连弩/咆哮不限）
     const card = currentPlayer.handCards.find(c => c.id === finalCardId);
-    if (card?.name === '杀') {
-      // 检查是否有诸葛连弩
-      const equippedWeapon = currentPlayer.equipment.weapon;
-      const hasCrossbow = equippedWeapon?.name === '诸葛连弩';
-      console.log(`检查杀的使用: 已装备武器=${equippedWeapon?.name || '无'}, 有连弩=${hasCrossbow}, 已使用杀=${attackCountThisTurn}`);
-      if (!hasCrossbow && attackCountThisTurn >= 1) {
+    const isAttack = asCardName === BasicCardName.ATTACK || (card &&
+      (card.name === BasicCardName.ATTACK || card.name === BasicCardName.THUNDER_ATTACK || card.name === BasicCardName.FIRE_ATTACK_CARD));
+    if (isAttack) {
+      if (!engine.canUseAttackThisTurn(currentPlayer.id)) {
         console.log('本回合已经使用过杀，无法再使用');
+        logRejected('playCard', 'attack_limit_reached', {
+          playerId: currentPlayer.id,
+          cardId: finalCardId,
+        });
         return;
       }
 
@@ -309,12 +353,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       playerId: currentPlayer.id,
       cardId: finalCardId,
       targetIds: finalTargetIds && finalTargetIds.length > 0 ? finalTargetIds : undefined,
+      asCardName,
     });
 
     if (success) {
-      // 如果使用成功且是杀（包括普通杀、雷杀、火杀），增加计数
-      const isAttack = card && card.type === CardType.BASIC &&
-        (card.name === BasicCardName.ATTACK || card.name === BasicCardName.THUNDER_ATTACK || card.name === BasicCardName.FIRE_ATTACK_CARD);
+      // 如果使用成功且是杀（包括转换出的杀），同步本地计数（供UI显示）
       const newAttackCount = isAttack ? attackCountThisTurn + 1 : attackCountThisTurn;
 
       // 检查是否是锦囊牌（需要等待无懈可击响应）
@@ -333,12 +376,68 @@ export const useGameStore = create<GameStore>((set, get) => ({
         // 注意：gameState 由 engine.onAction 回调更新，避免重复更新
         attackCountThisTurn: newAttackCount,
       });
+
+      uiLogger.event('ui.action.done', {
+        action: 'playCard',
+        playerId: currentPlayer.id,
+        cardId: finalCardId,
+        cardName: card?.name,
+        asCardName,
+        targetIds: finalTargetIds,
+      });
+    } else {
+      logRejected('playCard', 'engine_rejected', {
+        playerId: currentPlayer.id,
+        cardId: finalCardId,
+        cardName: card?.name,
+        targetIds: finalTargetIds,
+      });
+    }
+  },
+
+  useSkill: (skillId: string) => {
+    const { engine, gameState, logs } = get();
+    if (!engine || !gameState) {
+      logRejected('useSkill', 'engine_not_ready', { skillId });
+      return;
+    }
+
+    const currentPlayer = gameState.players[gameState.currentPlayerIndex];
+
+    const success = engine.executeAction({
+      action: GameAction.USE_SKILL,
+      playerId: currentPlayer.id,
+      skillId,
+    });
+
+    if (success) {
+      const logMessage = `${currentPlayer.character.name} 发动了技能`;
+      set({
+        gameState: engine.getState(),
+        logs: [logMessage, ...logs].slice(0, 50),
+        selectedCardId: null,
+        selectedTargetIds: [],
+      });
+      get().refreshTimer();
+      uiLogger.event('ui.action.done', {
+        action: 'useSkill',
+        playerId: currentPlayer.id,
+        skillId,
+      });
+    } else {
+      logRejected('useSkill', 'engine_rejected', {
+        playerId: currentPlayer.id,
+        skillId,
+      });
     }
   },
 
   endTurn: () => {
     const { engine, gameState } = get();
-    if (!engine || !gameState) return;
+    if (!engine || !gameState) {
+      logRejected('endTurn', 'engine_not_ready');
+      return;
+    }
 
     const currentPlayer = gameState.players[gameState.currentPlayerIndex];
 
@@ -354,18 +453,31 @@ export const useGameStore = create<GameStore>((set, get) => ({
         gameState: engine.getState(),
         attackCountThisTurn: 0, // 结束回合时重置杀计数
       });
+      uiLogger.event('ui.action.done', {
+        action: 'endTurn',
+        playerId: currentPlayer.id,
+      });
+    } else {
+      logRejected('endTurn', 'engine_rejected', { playerId: currentPlayer.id });
     }
   },
 
   discardCard: (cardId: string) => {
     const { engine, gameState } = get();
-    if (!engine || !gameState) return;
+    if (!engine || !gameState) {
+      logRejected('discardCard', 'engine_not_ready', { cardId });
+      return;
+    }
 
     const currentPlayer = gameState.players[gameState.currentPlayerIndex];
 
     // 注意：日志由 engine.onAction 统一处理，避免重复记录
     engine.executeAction({
       action: GameAction.DISCARD_CARD,
+      playerId: currentPlayer.id,
+      cardId,
+    });
+    uiLogger.event('ui.discardCard', {
       playerId: currentPlayer.id,
       cardId,
     });
@@ -381,10 +493,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   respondToAttack: (cardId?: string) => {
     const { engine, gameState, logs } = get();
-    if (!engine || !gameState) return;
+    if (!engine || !gameState) {
+      logRejected('respond', 'engine_not_ready', { cardId });
+      return;
+    }
 
     const pendingResponse = engine.getPendingResponse();
-    if (!pendingResponse) return;
+    if (!pendingResponse) {
+      logRejected('respond', 'no_pending_response', { cardId });
+      return;
+    }
+
+    uiLogger.event('ui.respond', {
+      cardId,
+      responseType: pendingResponse.request.responseType,
+      cardName: pendingResponse.request.cardName,
+    });
 
     // 获取当前需要响应的玩家
     let targetPlayerId = pendingResponse.request.targetPlayerId;
@@ -510,6 +634,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
         selectedCardId: null,
         selectedTargetIds: [],
         isTimerRunning: false,
+      });
+      uiLogger.event('ui.action.done', {
+        action: 'respond',
+        cardId,
+        responseType: pendingResponse.request.responseType,
+      });
+    } else {
+      logRejected('respond', 'engine_rejected', {
+        cardId,
+        responseType: pendingResponse.request.responseType,
+        targetPlayerId,
       });
     }
   },
@@ -668,6 +803,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { isPaused, engine } = get();
     if (!isPaused) {
       console.log('游戏已暂停');
+      uiLogger.event('ui.pauseGame', { timeLeft: get().timeLeft });
       set({ isPaused: true });
       // 暂停时停止计时器
       get().stopTimer();
@@ -683,6 +819,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { isPaused, gameState, engine } = get();
     if (isPaused) {
       console.log('游戏已恢复');
+      uiLogger.event('ui.resumeGame', { timeLeft: get().timeLeft });
       set({ isPaused: false });
       // 通知游戏引擎恢复
       if (engine) {

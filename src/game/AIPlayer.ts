@@ -1,7 +1,8 @@
-import { Player, Card, CardType, BasicCardName, SpellCardName, GamePhase, GameAction, Identity, SkillContext } from '../types/game';
+import { Player, Card, CardType, BasicCardName, SpellCardName, GamePhase, GameAction, Identity, CardColor, CardSuit } from '../types/game';
 import { GameEngine } from './GameEngine';
 import { DistanceCalculator } from './DistanceCalculator';
 import { GAME_CONFIG } from './GameConfig';
+import { SkillId, hasSkill } from './Skills';
 
 // 怀疑度系统 - AI对其他玩家的怀疑程度
 interface SuspicionLevel {
@@ -144,16 +145,8 @@ export class AIPlayer {
     console.log('==================================');
   }
 
-  // 重置本回合杀计数
-  resetAttackCount(): void {
-    this.attackCountThisTurn = 0;
-  }
-
   // AI 执行回合
   async playTurn(player: Player): Promise<void> {
-    // 重置本回合杀计数
-    this.attackCountThisTurn = 0;
-
     // 记录身份到日志
     const gameState = this.engine.getState();
     this.logAllIdentities(gameState.players);
@@ -173,8 +166,6 @@ export class AIPlayer {
 
   // AI 出牌逻辑
   private async playCards(player: Player): Promise<void> {
-    const maxAttackPerTurn = GAME_CONFIG.ATTACK.MAX_PER_TURN; // 每回合只能使用1张杀（有诸葛连弩除外）
-
     // 持续出牌直到没有可出的牌
     let playedCount = 0;
     const maxCardsPerTurn = GAME_CONFIG.MAX_CARDS_PER_TURN; // 防止无限循环
@@ -243,6 +234,20 @@ export class AIPlayer {
 
       const opponents = gameState.players.filter(p => p.id !== player.id && !p.isDead);
 
+      // 苦肉（黄盖）：体力充足（>=3）时发动，换取手牌优势
+      if (hasSkill(currentPlayer, SkillId.KUROU) && currentPlayer.character.hp >= 3) {
+        const kurouSuccess = this.engine.executeAction({
+          action: GameAction.USE_SKILL,
+          playerId: currentPlayer.id,
+          skillId: SkillId.KUROU,
+        });
+        if (kurouSuccess) {
+          playedCount++;
+          await this.delay(GAME_CONFIG.AI.ACTION_DELAY);
+          continue;
+        }
+      }
+
       console.log(`AI ${currentPlayer.character.name} 第 ${playedCount + 1} 次尝试出牌，手牌: ${currentPlayer.handCards.length}, 敌人: ${opponents.length}`);
 
       // 获取当前可出的牌
@@ -269,9 +274,8 @@ export class AIPlayer {
             if (card.name === BasicCardName.ATTACK ||
               card.name === BasicCardName.THUNDER_ATTACK ||
               card.name === BasicCardName.FIRE_ATTACK_CARD) {
-              // 检查是否还能使用杀（有诸葛连弩除外）- 雷杀和火杀也计入杀的次数限制
-              const hasCrossbow = currentPlayer.equipment.weapon?.name === '诸葛连弩';
-              if (!hasCrossbow && this.attackCountThisTurn >= maxAttackPerTurn) {
+              // 检查是否还能使用杀（诸葛连弩/咆哮不限次数）- 雷杀和火杀也计入杀的次数限制
+              if (!this.engine.canUseAttackThisTurn(currentPlayer.id)) {
                 canPlay = false;
                 break;
               }
@@ -311,8 +315,16 @@ export class AIPlayer {
         }
       }
 
-      // 没有找到可出的牌
-      if (!cardToPlay) break;
+      // 没有找到可直接出的牌：尝试技能转换出牌（武圣/龙胆当杀、国色当乐不思蜀）
+      if (!cardToPlay) {
+        const transformResult = this.tryTransformPlay(currentPlayer, opponents, gameState.players);
+        if (transformResult) {
+          playedCount++;
+          await this.delay(GAME_CONFIG.AI.ACTION_DELAY);
+          continue;
+        }
+        break;
+      }
 
       // 执行出牌
       console.log(`AI ${currentPlayer.character.name} 准备出 ${cardToPlay.name}`);
@@ -326,12 +338,6 @@ export class AIPlayer {
 
       if (success) {
         playedCount++;
-        // 检查是否是杀（包括普通杀、雷杀、火杀）
-        if (cardToPlay.name === BasicCardName.ATTACK ||
-          cardToPlay.name === BasicCardName.THUNDER_ATTACK ||
-          cardToPlay.name === BasicCardName.FIRE_ATTACK_CARD) {
-          this.attackCountThisTurn++;
-        }
         await this.delay(GAME_CONFIG.AI.ACTION_DELAY); // 出牌间隔（增加延迟）
       } else {
         // 出牌失败，避免死循环
@@ -340,6 +346,62 @@ export class AIPlayer {
     }
 
     console.log(`AI ${player.character.name} 出牌结束，共出了 ${playedCount} 张牌`);
+  }
+
+  // 技能转换出牌（武圣：红色牌当杀；龙胆：闪当杀；国色：红桃牌当乐不思蜀）
+  // 返回是否成功转换出了一张牌
+  private tryTransformPlay(player: Player, opponents: Player[], allPlayers: Player[]): boolean {
+    // 武圣/龙胆：将红色牌/闪当作【杀】使用
+    if (this.engine.canUseAttackThisTurn(player.id)) {
+      const target = this.selectWeakestEnemy(opponents, player, allPlayers);
+      if (target) {
+        const isAttackName = (name: string) =>
+          name === BasicCardName.ATTACK ||
+          name === BasicCardName.THUNDER_ATTACK ||
+          name === BasicCardName.FIRE_ATTACK_CARD;
+
+        const transformCard = player.handCards.find(c => {
+          if (c.type === CardType.EQUIPMENT || isAttackName(c.name)) return false;
+          return (hasSkill(player, SkillId.WUSHENG) && c.color === CardColor.RED) ||
+            (hasSkill(player, SkillId.LONGDAN) && c.name === BasicCardName.DODGE);
+        });
+
+        if (transformCard) {
+          console.log(`AI ${player.character.name} 发动技能，将【${transformCard.name}】当作【杀】对 ${target.character.name} 使用`);
+          return this.engine.executeAction({
+            action: GameAction.PLAY_CARD,
+            playerId: player.id,
+            cardId: transformCard.id,
+            targetIds: [target.id],
+            asCardName: BasicCardName.ATTACK,
+          });
+        }
+      }
+    }
+
+    // 国色：将红桃牌当作【乐不思蜀】使用
+    if (hasSkill(player, SkillId.GUOSE)) {
+      const heartCard = player.handCards.find(c =>
+        c.suit === CardSuit.HEART && c.type !== CardType.EQUIPMENT && c.name !== SpellCardName.INDULGENCE
+      );
+      if (heartCard) {
+        const target = opponents.find(p =>
+          this.isEnemyBySuspicion(player, p, allPlayers) && !p.delayedSpells.indulgence
+        );
+        if (target) {
+          console.log(`AI ${player.character.name} 发动【国色】，将【${heartCard.name}】当作【乐不思蜀】对 ${target.character.name} 使用`);
+          return this.engine.executeAction({
+            action: GameAction.PLAY_CARD,
+            playerId: player.id,
+            cardId: heartCard.id,
+            targetIds: [target.id],
+            asCardName: SpellCardName.INDULGENCE,
+          });
+        }
+      }
+    }
+
+    return false;
   }
 
   // AI 弃牌逻辑
@@ -425,9 +487,11 @@ export class AIPlayer {
   }
 
   // 选择最弱的敌人（不考虑攻击范围，用于决斗、火攻等无距离限制的锦囊）- 基于怀疑度
-  private selectWeakestEnemyWithoutRange(opponents: Player[], player: Player, allPlayers: Player[]): Player | null {
+  private selectWeakestEnemyWithoutRange(opponents: Player[], player: Player, allPlayers: Player[], cardName?: string): Player | null {
     // 过滤出被怀疑是敌人的目标（不考虑攻击范围）
     const enemies = opponents.filter(p => {
+      // 空城（诸葛亮）：没有手牌时不能成为【决斗】的目标
+      if (cardName === SpellCardName.DUEL && hasSkill(p, SkillId.KONGCHENG) && p.handCards.length === 0) return false;
       // 基于怀疑度判断是否是敌人
       return this.isEnemyBySuspicion(player, p, allPlayers);
     });
@@ -447,12 +511,14 @@ export class AIPlayer {
       case SpellCardName.DUEL:
       case SpellCardName.FIRE_ATTACK:
         // 选择血量最少的敌人（基于怀疑度，决斗和火攻没有距离限制）
-        const weakEnemy = this.selectWeakestEnemyWithoutRange(opponents, player, allPlayers);
+        const weakEnemy = this.selectWeakestEnemyWithoutRange(opponents, player, allPlayers, card.name);
         return weakEnemy ? [weakEnemy.id] : undefined;
 
       case SpellCardName.STEAL:
         // 顺手牵羊：选择手牌最多的敌人（距离限制为1，基于怀疑度）
         const stealTargets = opponents.filter(p => {
+          // 谦逊（陆逊）：不能成为【顺手牵羊】的目标
+          if (hasSkill(p, SkillId.QIANXUN)) return false;
           const isEnemy = this.isEnemyBySuspicion(player, p, allPlayers);
           const distance = DistanceCalculator.calculateDistance(player, p, allPlayers);
           return isEnemy && distance <= 1;

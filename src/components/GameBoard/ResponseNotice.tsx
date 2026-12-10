@@ -1,4 +1,5 @@
 import React from 'react';
+import { uiLogger } from '../../utils/UILogger';
 
 interface ResponseNoticeProps {
   title: string;
@@ -27,20 +28,43 @@ export const ResponseNotice: React.FC<ResponseNoticeProps> = ({
   children,
 }) => {
   return (
-    <div className="response-notice">
+    <div className="response-notice" data-ui="notice.response">
       <div className="response-notice-text">{title}</div>
       {hint && <div className="response-notice-hint">{hint}</div>}
       {children}
       <div className="response-notice-buttons">
         <button
           className="action-btn btn-confirm"
-          onClick={onConfirm}
+          data-ui="notice.response-confirm"
+          onClick={() => {
+            if (confirmDisabled) {
+              uiLogger.event('ui.action.rejected', {
+                action: 'responseConfirm',
+                reason: 'confirm_disabled',
+                title,
+              }, 'warn', { uiId: 'notice.response-confirm' });
+              return;
+            }
+            uiLogger.withTrace('ui.responseConfirm', { title }, () => {
+              onConfirm?.();
+              return true;
+            });
+          }}
           disabled={confirmDisabled}
         >
           {confirmText}
         </button>
         {showCancel && onCancel && (
-          <button className="action-btn btn-cancel" onClick={onCancel}>
+          <button
+            className="action-btn btn-cancel"
+            data-ui="notice.response-cancel"
+            onClick={() => {
+              uiLogger.withTrace('ui.responseCancel', { title }, () => {
+                onCancel();
+                return true;
+              });
+            }}
+          >
             {cancelText}
           </button>
         )}

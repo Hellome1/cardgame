@@ -8,11 +8,9 @@ import { ResponseNotice, WaitingNotice } from './ResponseNotice';
 import { PlayedCardsArea, PlayedCardInfo } from '../PlayedCardsArea/PlayedCardsArea';
 import { GamePhase, Identity, CardType, CardSuit, CardColor, SpellCardName, BasicCardName, ResponseType, Card as GameCard, PendingResponse } from '../../types/game';
 import { DistanceCalculator } from '../../game/DistanceCalculator';
+import { SkillId, hasSkill } from '../../game/Skills';
+import { uiLogger } from '../../utils/UILogger';
 import './GameBoard.css';
-
-// 模块级别的标志，确保只清空一次日志
-// @ts-ignore - 保留以备后续使用
-let hasAutoClearedLogs = false;
 
 // 卡牌使用动画信息
 interface CardAnimation {
@@ -64,18 +62,23 @@ const getPhaseText = (phase: GamePhase): string => {
   }
 };
 
-// 检查卡牌是否是有效的响应牌
-const isValidResponseCard = (card: GameCard, responseType: ResponseType, pendingResponse?: PendingResponse): boolean => {
+// 检查卡牌是否是有效的响应牌（hasLongdan：龙胆可将杀↔闪转换响应）
+const isValidResponseCard = (card: GameCard, responseType: ResponseType, pendingResponse?: PendingResponse, hasLongdan?: boolean): boolean => {
+  const isAttackCard = card.name === BasicCardName.ATTACK ||
+    card.name === BasicCardName.THUNDER_ATTACK ||
+    card.name === BasicCardName.FIRE_ATTACK_CARD;
   switch (responseType) {
     case ResponseType.DODGE:
       // 需要打出闪
-      return card.name === BasicCardName.DODGE;
+      return card.name === BasicCardName.DODGE ||
+        // 龙胆：杀可当闪响应
+        (hasLongdan && isAttackCard);
     case ResponseType.ATTACK:
     case ResponseType.DUEL:
       // 需要打出杀（南蛮入侵或决斗）
-      return card.name === BasicCardName.ATTACK ||
-        card.name === BasicCardName.THUNDER_ATTACK ||
-        card.name === BasicCardName.FIRE_ATTACK_CARD;
+      return isAttackCard ||
+        // 龙胆：闪可当杀响应
+        (hasLongdan && card.name === BasicCardName.DODGE);
     case ResponseType.NULLIFY:
       // 需要打出无懈可击
       return card.name === SpellCardName.NULLIFICATION;
@@ -192,6 +195,7 @@ const DodgeResponse: React.FC<DodgeResponseProps> = ({
 
 export const GameBoard: React.FC = () => {
   const {
+    engine,
     gameState,
     isGameStarted,
     selectedCardId,
@@ -208,6 +212,7 @@ export const GameBoard: React.FC = () => {
     selectTarget,
     clearTarget,
     playCard,
+    useSkill,
     endTurn,
     discardCard,
     updateGameState,
@@ -274,6 +279,9 @@ export const GameBoard: React.FC = () => {
   // 调试模式状态
   const [showDebugSetup, setShowDebugSetup] = useState(false);
 
+  // UI 问题报告状态
+  const [reportStatus, setReportStatus] = useState<string | null>(null);
+
   // 玩家头像DOM引用
   const playerRefs = useRef<Map<string, HTMLElement>>(new Map());
   const gameContentRef = useRef<HTMLDivElement>(null);
@@ -298,6 +306,57 @@ export const GameBoard: React.FC = () => {
       console.error('[GameBoard] Logger 初始化失败:', e);
     });
   }, []);
+
+  // 启动时注册 UI 日志状态快照，并清理过期日志（不再清空当日日志）
+  const bootRef = useRef(false);
+  useEffect(() => {
+    if (bootRef.current) return;
+    bootRef.current = true;
+
+    uiLogger.setStateProvider(() => {
+      const state = useGameStore.getState();
+      return {
+        isGameStarted: state.isGameStarted,
+        isPaused: state.isPaused,
+        timeLeft: state.timeLeft,
+        maxTime: state.maxTime,
+        selectedCardId: state.selectedCardId,
+        selectedTargetIds: state.selectedTargetIds,
+        gameState: state.gameState,
+        logs: state.logs.slice(0, 30),
+      };
+    });
+
+    (async () => {
+      try {
+        // @ts-ignore - 动态导入 Logger
+        const { logger } = await import('../../utils/Logger');
+        const cleanupResult = await logger.cleanupOldLogs();
+        if (cleanupResult.success && cleanupResult.count) {
+          uiLogger.event('logs.cleanup', {
+            count: cleanupResult.count,
+            deleted: cleanupResult.deleted,
+          });
+        }
+      } catch (e) {
+        console.error('清理旧日志失败:', e);
+      }
+    })();
+  }, []);
+
+  // 布局体检：阶段/选牌/暂停变化后检查是否溢出或重叠
+  useEffect(() => {
+    if (!isGameStarted) return;
+    const timer = window.setTimeout(() => uiLogger.checkLayout('phase'), 350);
+    return () => window.clearTimeout(timer);
+  }, [
+    isGameStarted,
+    gameState?.phase,
+    gameState?.round,
+    selectedCardId,
+    selectedTargetIds.length,
+    isPaused,
+  ]);
 
   // 计时器效果
   useEffect(() => {
@@ -645,48 +704,28 @@ export const GameBoard: React.FC = () => {
     return () => clearTimeout(clearTimer);
   }, [cardAnimation]);
 
-  // 在开始界面自动清空日志并检查/删除非当日日志
-  useEffect(() => {
-    if (!isGameStarted) {
-      // 当回到开始界面时，重置标志并清空日志
-      hasAutoClearedLogs = false;
-      const autoClearLogs = async () => {
-        try {
-          // @ts-ignore - 动态导入 Logger
-          const { logger } = await import('../../utils/Logger');
-          if (logger) {
-            // 1. 先获取日志文件列表
-            const logFilesResult = await logger.getLogFiles();
-            if (logFilesResult.success) {
-              console.log(`游戏开始界面：发现 ${logFilesResult.count || 0} 个日志文件`, logFilesResult.files);
-            }
-
-            // 2. 清理非当日日志
-            if (typeof logger.cleanupOldLogs === 'function') {
-              const cleanupResult = await logger.cleanupOldLogs();
-              if (cleanupResult.success) {
-                console.log(`游戏开始界面：${cleanupResult.message}`);
-                if (cleanupResult.count && cleanupResult.count > 0) {
-                  console.log('已删除的非当日日志文件:', cleanupResult.deleted);
-                }
-              } else {
-                console.error('清理非当日日志失败:', cleanupResult.error);
-              }
-            }
-
-            // 3. 清空当前日志内容
-            if (typeof logger.clearAllLogs === 'function') {
-              await logger.clearAllLogs();
-              console.log('游戏开始界面：当前日志已清空');
-            }
-          }
-        } catch (e) {
-          console.error('自动清空日志失败:', e);
-        }
-      };
-      autoClearLogs();
+  // 一键导出 UI 问题报告（截图 + 布局 + 游戏状态 + 最近日志）
+  const handleReportUI = async () => {
+    const trace = uiLogger.begin('ui.reportIssue', {
+      phase: gameState?.phase,
+      round: gameState?.round,
+    });
+    setReportStatus('正在收集诊断信息…');
+    try {
+      const result = await uiLogger.reportIssue();
+      if (result.success) {
+        const target = result.relativeDir || result.filePath || result.dir || '';
+        setReportStatus(target ? `已保存：${target}` : '诊断报告已生成');
+      } else {
+        setReportStatus(`导出失败：${result.error || '未知错误'}`);
+      }
+      trace.end({ ok: !!result.success });
+    } catch (e) {
+      trace.fail('exception', { message: String(e) });
+      setReportStatus('导出失败，请查看控制台日志');
     }
-  }, [isGameStarted]);
+    window.setTimeout(() => setReportStatus(null), 8000);
+  };
 
   // 处理调试模式开始
   const handleDebugStart = (config: DebugConfig) => {
@@ -753,7 +792,15 @@ export const GameBoard: React.FC = () => {
   // 找到主公
   const lordPlayer = gameState.players.find(p => p.identity === Identity.LORD);
 
-  const handleCardClick = (cardId: string) => {
+  const handleCardClickInner = (cardId: string) => {
+    const clickedCard = humanPlayer.handCards.find(c => c.id === cardId);
+    uiLogger.event('ui.cardClick', {
+      cardId,
+      cardName: clickedCard?.name,
+      phase: gameState.phase,
+      isHumanTurn,
+    }, 'info', { uiId: `hand.card:${cardId}` });
+
     // 濒死阶段（选择桃或酒）
     if (gameState.phase === GamePhase.DYING && gameState.dyingState) {
       if (gameState.dyingState.playerId === humanPlayer.id) {
@@ -763,6 +810,13 @@ export const GameBoard: React.FC = () => {
         // 只能选择桃或酒
         if (card.name === BasicCardName.PEACH || card.name === BasicCardName.WINE) {
           setSelectedDyingCard(prev => prev === cardId ? null : cardId);
+        } else {
+          uiLogger.event('ui.action.rejected', {
+            action: 'selectDyingCard',
+            reason: 'card_not_peach_or_wine',
+            cardId,
+            cardName: card.name,
+          }, 'warn', { uiId: `hand.card:${cardId}` });
         }
       }
       return;
@@ -795,17 +849,33 @@ export const GameBoard: React.FC = () => {
           const card = humanPlayer.handCards.find(c => c.id === cardId);
           if (!card) return;
 
-          // 使用辅助函数检查卡牌是否是有效的响应牌
+          // 使用辅助函数检查卡牌是否是有效的响应牌（龙胆：杀↔闪转换响应）
           const responseType = pendingResponse.request.responseType;
-          if (responseType && isValidResponseCard(card, responseType, pendingResponse)) {
+          if (responseType && isValidResponseCard(card, responseType, pendingResponse, hasSkill(humanPlayer, SkillId.LONGDAN))) {
             setSelectedResponseCard(prev => prev === cardId ? null : cardId);
+          } else {
+            uiLogger.event('ui.action.rejected', {
+              action: 'selectResponseCard',
+              reason: 'invalid_response_card',
+              cardId,
+              cardName: card.name,
+              responseType,
+            }, 'warn', { uiId: `hand.card:${cardId}` });
           }
         }
       }
       return;
     }
 
-    if (!isHumanTurn) return;
+    if (!isHumanTurn) {
+      uiLogger.event('ui.action.rejected', {
+        action: 'selectCard',
+        reason: 'not_human_turn',
+        cardId,
+        phase: gameState.phase,
+      }, 'warn', { uiId: `hand.card:${cardId}` });
+      return;
+    }
 
     // 出牌阶段
     if (gameState.phase === GamePhase.PLAY) {
@@ -829,6 +899,18 @@ export const GameBoard: React.FC = () => {
         });
       }
     }
+  };
+
+  const handleCardClick = (cardId: string) => {
+    uiLogger.withTrace('ui.cardClick', {
+      cardId,
+      cardName: humanPlayer.handCards.find(c => c.id === cardId)?.name,
+      phase: gameState.phase,
+      isHumanTurn,
+    }, () => {
+      handleCardClickInner(cardId);
+      return true;
+    });
   };
 
   // ==================== 卡牌目标检查辅助函数 ====================
@@ -1015,16 +1097,41 @@ export const GameBoard: React.FC = () => {
     return !canSelectTarget(targetPlayer);
   };
 
-  const handlePlayerClick = (playerId: string) => {
-    if (!isHumanTurn || gameState.phase !== GamePhase.PLAY) return;
-
+  const handlePlayerClickInner = (playerId: string) => {
+    const targetPlayer = gameState.players.find(p => p.id === playerId);
     const selectedCard = humanPlayer.handCards.find(c => c.id === selectedCardId);
+
+    uiLogger.event('ui.targetClick', {
+      playerId,
+      targetName: targetPlayer?.character.name,
+      cardId: selectedCardId,
+      cardName: selectedCard?.name,
+      phase: gameState.phase,
+      isHumanTurn,
+    }, 'info', { uiId: `player.avatar:${playerId}` });
+
+    if (!isHumanTurn || gameState.phase !== GamePhase.PLAY) {
+      uiLogger.event('ui.action.rejected', {
+        action: 'selectTarget',
+        reason: 'not_play_phase_or_not_human_turn',
+        playerId,
+        phase: gameState.phase,
+      }, 'warn', { uiId: `player.avatar:${playerId}` });
+      return;
+    }
 
     // 装备牌只能对自己使用
     if (selectedCard?.type === CardType.EQUIPMENT) {
       if (playerId === humanPlayer.id) {
         // 点击自己，直接装备
         playCard();
+      } else {
+        uiLogger.event('ui.action.rejected', {
+          action: 'selectTarget',
+          reason: 'equipment_self_only',
+          playerId,
+          cardId: selectedCardId,
+        }, 'warn', { uiId: `player.avatar:${playerId}` });
       }
       return;
     }
@@ -1035,11 +1142,17 @@ export const GameBoard: React.FC = () => {
           selectedCard?.name === SpellCardName.FIRE_ATTACK) {
         // 火攻可以选择自己，继续处理
       } else {
+        uiLogger.event('ui.action.rejected', {
+          action: 'selectTarget',
+          reason: 'self_target_not_allowed',
+          playerId,
+          cardId: selectedCardId,
+          cardName: selectedCard?.name,
+        }, 'warn', { uiId: `player.avatar:${playerId}` });
         return; // 其他牌不能选择自己
       }
     }
 
-    const targetPlayer = gameState.players.find(p => p.id === playerId);
     if (!targetPlayer) return;
 
     // 检查是否可以选择该目标
@@ -1061,6 +1174,16 @@ export const GameBoard: React.FC = () => {
           setErrorMessage(null);
         }, 3000);
         setErrorTimeout(timeout);
+
+        uiLogger.event('ui.action.rejected', {
+          action: 'selectTarget',
+          reason: 'target_not_selectable',
+          playerId,
+          cardId: selectedCardId,
+          cardName: selectedCard.name,
+          distance,
+          attackRange,
+        }, 'warn', { uiId: `player.avatar:${playerId}` });
       }
       return;
     }
@@ -1081,11 +1204,96 @@ export const GameBoard: React.FC = () => {
     }
   };
 
-  const handlePlayCard = () => {
-    if (selectedCardId) {
-      playCard(selectedCardId, selectedTargetIds);
-    }
+  const handlePlayerClick = (playerId: string) => {
+    uiLogger.withTrace('ui.targetClick', {
+      playerId,
+      targetName: gameState.players.find(p => p.id === playerId)?.character.name,
+      cardId: selectedCardId,
+      phase: gameState.phase,
+    }, () => {
+      handlePlayerClickInner(playerId);
+      return true;
+    });
   };
+
+  const handlePlayCard = () => {
+    if (!selectedCardId) {
+      uiLogger.event('ui.action.rejected', {
+        action: 'playCard',
+        reason: 'no_card_selected',
+        phase: gameState.phase,
+      }, 'warn');
+      return;
+    }
+    uiLogger.withTrace('ui.playCard', {
+      cardId: selectedCardId,
+      targetIds: selectedTargetIds,
+      phase: gameState.phase,
+    }, () => {
+      playCard(selectedCardId, selectedTargetIds);
+      return true;
+    });
+  };
+
+  // 计算选中牌可转换的目标牌名（武圣：红色牌当杀；龙胆：闪当杀；国色：红桃牌当乐不思蜀）
+  const getTransformableAsCardName = (): string | null => {
+    if (!selectedCardId) return null;
+    const card = humanPlayer.handCards.find(c => c.id === selectedCardId);
+    if (!card || card.type === CardType.EQUIPMENT) return null;
+    const isAttack = card.name === BasicCardName.ATTACK ||
+      card.name === BasicCardName.THUNDER_ATTACK ||
+      card.name === BasicCardName.FIRE_ATTACK_CARD;
+
+    // 武圣：红色非杀牌可当【杀】
+    if (hasSkill(humanPlayer, SkillId.WUSHENG) && card.color === CardColor.RED && !isAttack) {
+      return BasicCardName.ATTACK;
+    }
+    // 龙胆：闪可当【杀】
+    if (hasSkill(humanPlayer, SkillId.LONGDAN) && card.name === BasicCardName.DODGE) {
+      return BasicCardName.ATTACK;
+    }
+    // 国色：红桃非乐不思蜀牌可当【乐不思蜀】
+    if (hasSkill(humanPlayer, SkillId.GUOSE) && card.suit === CardSuit.HEART && card.name !== SpellCardName.INDULGENCE) {
+      return SpellCardName.INDULGENCE;
+    }
+    return null;
+  };
+
+  // 技能转换出牌（将选中牌当作目标牌使用）
+  const handleTransformPlay = () => {
+    if (!selectedCardId) {
+      uiLogger.event('ui.action.rejected', {
+        action: 'transformPlay',
+        reason: 'no_card_selected',
+      }, 'warn');
+      return;
+    }
+    const asCardName = getTransformableAsCardName();
+    if (!asCardName) {
+      uiLogger.event('ui.action.rejected', {
+        action: 'transformPlay',
+        reason: 'no_transformable_card',
+        cardId: selectedCardId,
+      }, 'warn');
+      return;
+    }
+    uiLogger.withTrace('ui.transformPlay', {
+      cardId: selectedCardId,
+      asCardName,
+      targetIds: selectedTargetIds,
+    }, () => {
+      playCard(selectedCardId, selectedTargetIds, asCardName);
+      return true;
+    });
+  };
+
+  // 苦肉按钮对黄盖始终显示；不可用的时机（非自己回合/非出牌阶段/已阵亡）置灰
+  // 1点体力也可以发动：先进入濒死，救回后再摸两张牌
+  const hasKurou = hasSkill(humanPlayer, SkillId.KUROU);
+  const canUseKurou = hasKurou &&
+    isHumanTurn &&
+    gameState.phase === GamePhase.PLAY &&
+    !humanPlayer.isDead;
 
   // 计算需要弃置的牌数
   const getDiscardInfo = () => {
@@ -1106,9 +1314,8 @@ export const GameBoard: React.FC = () => {
     const isAttackCard = card.type === CardType.BASIC &&
       (card.name === BasicCardName.ATTACK || card.name === BasicCardName.THUNDER_ATTACK || card.name === BasicCardName.FIRE_ATTACK_CARD);
     if (isAttackCard) {
-      // 检查本回合是否已经使用过杀（没有诸葛连弩的情况下）
-      const hasCrossbow = humanPlayer.equipment.weapon?.name === '诸葛连弩';
-      if (!hasCrossbow && attackCountThisTurn >= 1) {
+      // 检查本回合是否已经使用过杀（诸葛连弩/咆哮不限次数，由引擎统一判断）
+      if (!engine?.canUseAttackThisTurn(humanPlayer.id)) {
         return false; // 已经用过杀，不能再用了
       }
 
@@ -1117,6 +1324,33 @@ export const GameBoard: React.FC = () => {
         !opponent.isDead && DistanceCalculator.canAttack(humanPlayer, opponent, gameState.players)
       );
       return canAttackAny;
+    }
+
+    // 武圣（关羽）：红色牌可当【杀】使用（红色杀已在上面处理）
+    if (hasSkill(humanPlayer, SkillId.WUSHENG) && card.color === CardColor.RED && card.type !== CardType.EQUIPMENT && !isAttackCard) {
+      if (!engine?.canUseAttackThisTurn(humanPlayer.id)) {
+        return false;
+      }
+      const canAttackAny = opponents.some(opponent =>
+        !opponent.isDead && DistanceCalculator.canAttack(humanPlayer, opponent, gameState.players)
+      );
+      return canAttackAny;
+    }
+
+    // 龙胆（赵云）：闪可当【杀】使用
+    if (hasSkill(humanPlayer, SkillId.LONGDAN) && card.name === BasicCardName.DODGE) {
+      if (!engine?.canUseAttackThisTurn(humanPlayer.id)) {
+        return false;
+      }
+      const canAttackAny = opponents.some(opponent =>
+        !opponent.isDead && DistanceCalculator.canAttack(humanPlayer, opponent, gameState.players)
+      );
+      return canAttackAny;
+    }
+
+    // 国色（大乔）：红桃牌可当【乐不思蜀】使用
+    if (hasSkill(humanPlayer, SkillId.GUOSE) && card.suit === CardSuit.HEART && card.type !== CardType.EQUIPMENT && card.name !== SpellCardName.INDULGENCE) {
+      return opponents.some(opponent => !opponent.isDead && !opponent.delayedSpells.indulgence);
     }
 
     // 检查顺手牵羊的距离限制
@@ -1178,16 +1412,17 @@ export const GameBoard: React.FC = () => {
   };
 
   return (
-    <div className="game-board" onClick={handleBoardClick}>
+    <div className="game-board" data-ui="board.root" data-ui-layout="region" onClick={handleBoardClick}>
       <div
         className="game-content"
+        data-ui="board.content"
         ref={gameContentRef}
         style={{
           width: '100vw',
           height: '100vh',
         }}
       >
-        <div className="game-header">
+        <div className="game-header" data-ui="board.header" data-ui-layout="region">
           <div className="game-title">三国卡牌</div>
           <div className="game-info">
             <span>第 {gameState.round} 轮</span>
@@ -1195,35 +1430,68 @@ export const GameBoard: React.FC = () => {
             <span className="current-player">当前回合: {currentPlayer.character.name}</span>
             <span
               className="deck-info clickable"
-              onClick={() => setShowDeckModal(true)}
+              data-ui="board.deck-badge"
+              onClick={() => {
+                uiLogger.event('ui.openDeck', { deckCount: gameState.deck.length }, 'info', {
+                  uiId: 'board.deck-badge',
+                });
+                setShowDeckModal(true);
+              }}
               title="点击查看牌堆"
             >
               牌堆: {gameState.deck.length} 张
             </span>
             <span
               className="discard-info clickable"
-              onClick={() => setShowDiscardModal(true)}
+              data-ui="board.discard-badge"
+              onClick={() => {
+                uiLogger.event('ui.openDiscardPile', { discardCount: gameState.discardPile.length }, 'info', {
+                  uiId: 'board.discard-badge',
+                });
+                setShowDiscardModal(true);
+              }}
               title="点击查看弃牌堆"
             >
               弃牌: {gameState.discardPile.length} 张
             </span>
           </div>
 
-          {/* 暂停/恢复按钮 */}
-          <button
-            className={`pause-btn ${isPaused ? 'paused' : ''}`}
-            onClick={() => {
-              if (isPaused) {
-                resumeGame();
-              } else {
-                pauseGame();
-              }
-            }}
-          >
-            {isPaused ? '▶ 继续' : '⏸ 暂停'}
-          </button>
+          <div className="header-actions">
+            {/* 反馈 UI 问题 */}
+            <button
+              className="ui-report-btn"
+              data-ui="board.report-ui"
+              onClick={handleReportUI}
+              title="导出截图、布局、游戏状态和最近日志，便于排查界面问题"
+            >
+              反馈UI问题
+            </button>
 
+            {/* 暂停/恢复按钮 */}
+            <button
+              className={`pause-btn ${isPaused ? 'paused' : ''}`}
+              data-ui="board.pause"
+              onClick={() => {
+                uiLogger.event('ui.togglePause', { paused: !isPaused }, 'info', {
+                  uiId: 'board.pause',
+                });
+                if (isPaused) {
+                  resumeGame();
+                } else {
+                  pauseGame();
+                }
+              }}
+            >
+              {isPaused ? '▶ 继续' : '⏸ 暂停'}
+            </button>
+          </div>
         </div>
+
+        {reportStatus && (
+          <div className="ui-report-status" data-ui="board.report-status">
+            {reportStatus}
+          </div>
+        )}
 
         {/* 暂停指示器 */}
         {isPaused && (
@@ -1386,9 +1654,9 @@ export const GameBoard: React.FC = () => {
           ))}
         </div>
 
-        <div className="game-main">
+        <div className="game-main" data-ui="board.main" data-ui-layout="region">
           {/* 对手区域 */}
-          <div className="opponents-area">
+          <div className="opponents-area" data-ui="board.opponents" data-ui-layout="region">
             {opponents.map((player, index) => {
               // 判断是否是响应阶段的目标玩家
               const isResponseTarget = gameState.phase === GamePhase.RESPONSE &&
@@ -1518,7 +1786,7 @@ export const GameBoard: React.FC = () => {
           )}
 
           {/* 自己区域 */}
-          <div className="self-area">
+          <div className="self-area" data-ui="board.self" data-ui-layout="region">
             <div className="player-avatar-section">
               <PlayerAvatar
                 player={humanPlayer}
@@ -1534,6 +1802,24 @@ export const GameBoard: React.FC = () => {
                 setRef={setPlayerRef(humanPlayer.id)}
                 gamePhase={gameState.phase}
               />
+
+              {/* 技能按钮：贴在武将牌外侧左下角，始终显示，不可用时置灰 */}
+              {hasKurou && (
+                <button
+                  className="action-btn btn-skill player-skill-btn"
+                  data-ui="action.kurou"
+                  disabled={!canUseKurou}
+                  onClick={() => {
+                    uiLogger.withTrace('ui.useSkill', { skillId: SkillId.KUROU }, () => {
+                      useSkill(SkillId.KUROU);
+                      return true;
+                    });
+                  }}
+                  title="发动【苦肉】：失去1点体力，摸两张牌"
+                >
+                  苦肉
+                </button>
+              )}
             </div>
 
             <div className="hand-cards-section">
@@ -1576,13 +1862,16 @@ export const GameBoard: React.FC = () => {
                   gameState.pendingResponse.request.targetPlayerId === humanPlayer.id ? (
                     <ResponseNotice
                       title={`${gameState.players.find(p => p.id === gameState.pendingResponse?.request.sourcePlayerId)?.character.name} 使用了【南蛮入侵】`}
-                      hint="请打出一张【杀】进行响应"
+                      hint={hasSkill(humanPlayer, SkillId.LONGDAN) ? '请打出一张【杀】进行响应（龙胆：可用【闪】当【杀】）' : '请打出一张【杀】进行响应'}
                       onConfirm={() => {
+                        const hasLongdan = hasSkill(humanPlayer, SkillId.LONGDAN);
                         const attackCard = humanPlayer.handCards.find(
                           c => c.name === BasicCardName.ATTACK ||
                             c.name === BasicCardName.THUNDER_ATTACK ||
                             c.name === BasicCardName.FIRE_ATTACK_CARD
-                        );
+                        ) || (hasLongdan
+                          ? humanPlayer.handCards.find(c => c.name === BasicCardName.DODGE)
+                          : undefined);
                         if (attackCard) {
                           respondToAttack(attackCard.id);
                         }
@@ -1591,7 +1880,8 @@ export const GameBoard: React.FC = () => {
                       confirmDisabled={!humanPlayer.handCards.some(
                         c => c.name === BasicCardName.ATTACK ||
                           c.name === BasicCardName.THUNDER_ATTACK ||
-                          c.name === BasicCardName.FIRE_ATTACK_CARD
+                          c.name === BasicCardName.FIRE_ATTACK_CARD ||
+                          (hasSkill(humanPlayer, SkillId.LONGDAN) && c.name === BasicCardName.DODGE)
                       )}
                       confirmText="确定"
                       cancelText="取消"
@@ -1604,15 +1894,28 @@ export const GameBoard: React.FC = () => {
                   gameState.pendingResponse.request.targetPlayerId === humanPlayer.id ? (
                     <ResponseNotice
                       title={`${gameState.players.find(p => p.id === gameState.pendingResponse?.request.sourcePlayerId)?.character.name} 使用了【${gameState.pendingResponse.request.cardName}】`}
-                      hint="请打出一张【闪】进行响应"
+                      hint={hasSkill(humanPlayer, SkillId.LONGDAN) ? '请打出一张【闪】进行响应（龙胆：可用【杀】当【闪】）' : '请打出一张【闪】进行响应'}
                       onConfirm={() => {
-                        const dodgeCard = humanPlayer.handCards.find(c => c.name === BasicCardName.DODGE);
+                        const hasLongdan = hasSkill(humanPlayer, SkillId.LONGDAN);
+                        const dodgeCard = humanPlayer.handCards.find(c => c.name === BasicCardName.DODGE) ||
+                          (hasLongdan
+                            ? humanPlayer.handCards.find(c =>
+                              c.name === BasicCardName.ATTACK ||
+                              c.name === BasicCardName.THUNDER_ATTACK ||
+                              c.name === BasicCardName.FIRE_ATTACK_CARD)
+                            : undefined);
                         if (dodgeCard) {
                           respondToAttack(dodgeCard.id);
                         }
                       }}
                       onCancel={() => respondToAttack()}
-                      confirmDisabled={!humanPlayer.handCards.some(c => c.name === BasicCardName.DODGE)}
+                      confirmDisabled={!humanPlayer.handCards.some(c =>
+                        c.name === BasicCardName.DODGE ||
+                        (hasSkill(humanPlayer, SkillId.LONGDAN) &&
+                          (c.name === BasicCardName.ATTACK ||
+                            c.name === BasicCardName.THUNDER_ATTACK ||
+                            c.name === BasicCardName.FIRE_ATTACK_CARD))
+                      )}
                       confirmText="确定"
                       cancelText="取消"
                     />
@@ -1632,7 +1935,7 @@ export const GameBoard: React.FC = () => {
                     return isCurrentPlayerTurn ? (
                       <ResponseNotice
                         title="【决斗】请打出一张【杀】"
-                        hint="否则受到1点伤害"
+                        hint={hasSkill(humanPlayer, SkillId.LONGDAN) ? '否则受到1点伤害（龙胆：可用【闪】当【杀】）' : '否则受到1点伤害'}
                         onConfirm={() => {
                           if (selectedResponseCard) {
                             respondToAttack(selectedResponseCard);
@@ -1715,9 +2018,10 @@ export const GameBoard: React.FC = () => {
 
                 {/* 出牌按钮 */}
                 {isHumanTurn && gameState.phase === GamePhase.PLAY && (
-                  <div className="action-buttons">
+                  <div className="action-buttons" data-ui="action.buttons" data-ui-layout="region">
                     <button
                       className="action-btn btn-play"
+                      data-ui="action.play"
                       onClick={handlePlayCard}
                       disabled={!canPlaySelectedCard()}
                       title={!selectedCardId ? '请选择一张牌' :
@@ -1727,9 +2031,29 @@ export const GameBoard: React.FC = () => {
                     >
                       出牌
                     </button>
+                    {/* 技能转换出牌（武圣/龙胆当杀、国色当乐不思蜀） */}
+                    {getTransformableAsCardName() && (
+                      <button
+                        className="action-btn btn-play"
+                        data-ui="action.transform"
+                        onClick={handleTransformPlay}
+                        title={`发动技能，将选中牌当作【${getTransformableAsCardName()}】使用`}
+                      >
+                        当作【{getTransformableAsCardName()}】
+                      </button>
+                    )}
                     <button
                       className="action-btn btn-end"
-                      onClick={endTurn}
+                      data-ui="action.end-turn"
+                      onClick={() => {
+                        uiLogger.withTrace('ui.endTurn', {
+                          round: gameState.round,
+                          phase: gameState.phase,
+                        }, () => {
+                          endTurn();
+                          return true;
+                        });
+                      }}
                     >
                       结束回合
                     </button>
@@ -1755,12 +2079,27 @@ export const GameBoard: React.FC = () => {
                     <div className="discard-buttons">
                       <button
                         className="action-btn btn-confirm"
+                        data-ui="action.discard-confirm"
                         onClick={() => {
-                          // 确认弃牌
-                          selectedDiscardCards.forEach(cardId => {
-                            discardCard(cardId);
+                          if (selectedDiscardCards.length !== discardInfo.cardsToDiscard) {
+                            uiLogger.event('ui.action.rejected', {
+                              action: 'discard',
+                              reason: 'discard_count_mismatch',
+                              selected: selectedDiscardCards.length,
+                              required: discardInfo.cardsToDiscard,
+                            }, 'warn', { uiId: 'action.discard-confirm' });
+                            return;
+                          }
+                          uiLogger.withTrace('ui.discard', {
+                            cardIds: selectedDiscardCards,
+                          }, () => {
+                            // 确认弃牌
+                            selectedDiscardCards.forEach(cardId => {
+                              discardCard(cardId);
+                            });
+                            setSelectedDiscardCards([]);
+                            return true;
                           });
-                          setSelectedDiscardCards([]);
                         }}
                         disabled={selectedDiscardCards.length !== discardInfo.cardsToDiscard}
                       >
@@ -1768,6 +2107,7 @@ export const GameBoard: React.FC = () => {
                       </button>
                       <button
                         className="action-btn btn-cancel"
+                        data-ui="action.discard-cancel"
                         onClick={() => {
                           // 取消选择
                           setSelectedDiscardCards([]);
@@ -1851,7 +2191,7 @@ export const GameBoard: React.FC = () => {
         </div>
 
         {/* 游戏日志 */}
-        <div className="game-log">
+        <div className="game-log" data-ui="board.log" data-ui-layout="region">
           <div className="log-title">游戏记录</div>
           <div className="log-content">
             {logs.map((log, index) => (

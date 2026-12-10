@@ -91,54 +91,11 @@ export enum Kingdom {
   QUN = '群',
 }
 
-// 技能触发时机
-export enum SkillTrigger {
-  GAME_START = 'game_start',
-  TURN_START = 'turn_start',
-  TURN_END = 'turn_end',
-  BEFORE_PLAY = 'before_play',
-  PLAY = 'play',
-  AFTER_PLAY = 'after_play',
-  ON_ATTACKED = 'on_attacked',
-  ON_DAMAGE = 'on_damage',
-  ON_HEAL = 'on_heal',
-  ON_DRAW = 'on_draw',
-  ON_DISCARD = 'on_discard',
-  ON_DEATH = 'on_death',
-}
-
-// 技能执行结果
-export interface SkillResult {
-  success: boolean;
-  message?: string;
-  affectedTargets?: Player[];
-  drawnCards?: Card[];
-  discardedCards?: Card[];
-}
-
-// 技能接口（兼容旧版和新版技能系统）
+// 技能接口（轻量数据定义，效果由 GameEngine 钩子实现）
 export interface Skill {
   id: string;
   name: string;
   description: string;
-  trigger: SkillTrigger;
-  isPassive: boolean;
-  useLimit?: number;
-  execute: (context: SkillContext) => SkillResult;
-  // 新版技能系统字段
-  skillClassName?: string;  // 对应新版技能类的名称
-}
-
-// 技能上下文
-export interface SkillContext {
-  player: Player;
-  target?: Player;
-  card?: Card;
-  game: GameState;
-  engine?: unknown;
-  source?: Player;
-  damage?: number;
-  damageType?: 'normal' | 'fire' | 'thunder';
 }
 
 // 角色接口
@@ -253,6 +210,8 @@ export interface PendingResponse {
   duelState?: DuelState;        // 决斗状态
   // 火攻相关字段
   fireAttackState?: FireAttackState;  // 火攻状态
+  // 造成此响应所对应伤害的源牌（奸雄：受到伤害后获得此牌）
+  sourceCard?: Card;
 }
 
 // 濒死状态
@@ -293,6 +252,7 @@ export interface ActionRequest {
   playerId: string;
   cardId?: string;
   cardName?: string; // 用于动画显示
+  asCardName?: string; // 技能转换出牌：将手牌当作此牌名使用（武圣/龙胆/国色）
   skillId?: string;
   targetIds?: string[];
   isResponse?: boolean; // 标记是否是响应动作（如打出闪），不触发动画

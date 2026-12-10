@@ -1,7 +1,7 @@
 import {
   GameState, Player, Identity, GamePhase,
   ActionRequest, GameAction, Card, CardType, CardSuit, CardColor, BasicCardName, SpellCardName, ResponseType,
-  DuelState, SkillContext, SkillTrigger
+  DuelState
 } from '../types/game';
 import { CardManager, setDeckLogCallback, logDeckState } from './CardManager';
 import { CardDealer } from './CardDealer';
@@ -11,6 +11,16 @@ import { DistanceCalculator } from './DistanceCalculator';
 import { EquipmentManager } from './EquipmentManager';
 import { JudgmentManager, JudgmentType, JudgmentResult } from './JudgmentManager';
 import { DebugConfig } from '../components/DebugSetup/DebugSetup';
+import { SkillId, hasSkill } from './Skills';
+import { ReplayLogger, serializeCard } from './ReplayLogger';
+import { GAME_CONFIG } from './GameConfig';
+
+// 判断是否为杀（普通杀/雷杀/火杀）
+function isAttackCardName(name: string): boolean {
+  return name === BasicCardName.ATTACK ||
+    name === BasicCardName.THUNDER_ATTACK ||
+    name === BasicCardName.FIRE_ATTACK_CARD;
+}
 
 export class GameEngine {
   private state: GameState;
@@ -22,6 +32,10 @@ export class GameEngine {
   private static cardIdCounter = 0;
   private isPaused: boolean = false; // 游戏暂停状态
   private gameStartedFlag: boolean = false; // 游戏是否已开始
+  private replay = new ReplayLogger();            // 结构化对局重放日志
+  private attacksThisTurn = 0;                    // 本回合使用/打出的杀数量（克己用）
+  private damageDepth = 0;                        // 伤害递归深度（防止技能连锁无限递归）
+  private pendingTurnEndResume = false;           // 崩坏回合末濒死结算后需恢复回合流程
 
   constructor(
     // @ts-ignore - 保留以备后续使用
@@ -37,6 +51,9 @@ export class GameEngine {
 
     // 设置牌堆日志回调
     this.setupDeckLogCallback();
+
+    // 为回放日志绑定上下文（每条事件自动附加当前回合数与阶段）
+    this.replay.bindContext(() => ({ round: this.state.round, phase: this.state.phase }));
   }
 
   // 设置牌堆日志回调
@@ -220,6 +237,26 @@ export class GameEngine {
     // 记录发牌后的牌堆状态（变化的牌是发给玩家的所有牌）
     this.saveDeckState('游戏初始化-发牌后', allDealtCards);
 
+    // 记录对局开始的完整初始状态（用于精确复现对局）
+    this.replay.reset();
+    this.replay.log('game_start', {
+      mode: 'random',
+      players: players.map((p, i) => ({
+        seat: i,
+        id: p.id,
+        character: p.character.name,
+        characterId: p.character.id,
+        skills: p.character.skills.map(s => s.id),
+        identity: p.identity,
+        isAI: p.isAI,
+        maxHp: p.character.maxHp,
+        handCards: p.handCards.map(serializeCard),
+      })),
+      startingPlayerIndex,
+      fullDeckOrder: [...allDealtCards, ...remainingDeck].map(serializeCard),
+      deckCount: remainingDeck.length,
+    });
+
     return initialState;
   }
 
@@ -368,6 +405,26 @@ export class GameEngine {
     console.log(`牌堆剩余: ${deck.length} 张牌`);
     console.log('==============================================\n');
 
+    // 记录对局开始的完整初始状态（用于精确复现对局）
+    this.replay.reset();
+    this.replay.log('game_start', {
+      mode: 'debug',
+      players: players.map((p, i) => ({
+        seat: i,
+        id: p.id,
+        character: p.character.name,
+        characterId: p.character.id,
+        skills: p.character.skills.map(s => s.id),
+        identity: p.identity,
+        isAI: p.isAI,
+        maxHp: p.character.maxHp,
+        handCards: p.handCards.map(serializeCard),
+      })),
+      startingPlayerIndex,
+      deckOrder: deck.map(serializeCard),
+      deckCount: deck.length,
+    });
+
     return gameState;
   }
 
@@ -467,6 +524,7 @@ export class GameEngine {
   // 回合开始阶段
   private handleTurnStart(): void {
     console.log(`回合开始: ${this.getCurrentPlayer().character.name}`);
+    this.attacksThisTurn = 0; // 重置本回合杀计数（克己/杀次数限制）
     this.state.phase = GamePhase.JUDGMENT;
     this.processTurn();
   }
@@ -812,12 +870,33 @@ export class GameEngine {
   private handleDraw(): void {
     const player = this.getCurrentPlayer();
 
+    // 突袭（张辽）：摸牌阶段可以改为获得两名其他玩家各一张手牌（自动选择手牌最多的玩家）
+    if (this.executeTuxiIfApplicable(player)) {
+      this.state.phase = GamePhase.PLAY;
+      this.processTurn();
+      return;
+    }
+
+    // 英姿（周瑜）：摸牌阶段多摸一张
+    const baseDrawCount = 2 + (hasSkill(player, SkillId.YINGZI) ? 1 : 0);
+    if (hasSkill(player, SkillId.YINGZI)) {
+      const logMessage = `${player.character.name} 发动【英姿】，摸牌阶段多摸一张牌`;
+      console.log(logMessage);
+      this.actionListeners.forEach(listener => listener({
+        action: GameAction.USE_SKILL,
+        playerId: player.id,
+        skillId: SkillId.YINGZI,
+        logMessage,
+      }));
+      this.replay.log('skill', { playerId: player.id, skillId: SkillId.YINGZI, effect: 'draw+1' });
+    }
+
     // 检查牌堆是否足够，不够则从弃牌堆重新洗牌
-    if (this.state.deck.length < 2) {
+    if (this.state.deck.length < baseDrawCount) {
       this.reshuffleDiscardPile();
     }
 
-    const drawCount = Math.min(2, this.state.deck.length);
+    const drawCount = Math.min(baseDrawCount, this.state.deck.length);
     const drawResult = this.cardManager.draw(this.state.deck, drawCount);
 
     player.handCards.push(...drawResult.cards);
@@ -832,9 +911,78 @@ export class GameEngine {
     const changedCards = drawResult.cards ? [...drawResult.cards] : [];
     this.saveDeckState(`${player.character.name}摸牌`, changedCards);
 
+    // 记录回放事件
+    this.replay.log('draw', {
+      playerId: player.id,
+      cards: drawResult.cards.map(serializeCard),
+      count: drawResult.cards.length,
+    });
+
     this.state.phase = GamePhase.PLAY;
     // 继续执行下一阶段
     this.processTurn();
+  }
+
+  // 突袭（张辽）：摸牌阶段改为获得其他玩家手牌，不足两张的部分正常摸牌
+  private executeTuxiIfApplicable(player: Player): boolean {
+    if (!hasSkill(player, SkillId.TUXI)) return false;
+
+    // 选择手牌最多的其他存活玩家（自动简化策略，对人类与AI一致）
+    const candidates = this.state.players
+      .filter(p => p.id !== player.id && !p.isDead && p.handCards.length > 0)
+      .sort((a, b) => b.handCards.length - a.handCards.length);
+
+    if (candidates.length === 0) {
+      // 没有可获得的牌，正常摸牌
+      return false;
+    }
+
+    console.log(`${player.character.name} 发动【突袭】，改为获得其他玩家的手牌`);
+    const stealCount = Math.min(2, candidates.length);
+    const stolenDetails: string[] = [];
+
+    for (let i = 0; i < stealCount; i++) {
+      const victim = candidates[i];
+      const cardIndex = Math.floor(Math.random() * victim.handCards.length);
+      const stolenCard = victim.handCards.splice(cardIndex, 1)[0];
+      // 生成新的唯一ID，避免与原牌重复（与顺手牵羊一致）
+      const newCard = { ...stolenCard, id: GameEngine.generateUniqueCardId() };
+      player.handCards.push(newCard);
+      stolenDetails.push(`${victim.character.name}的【${stolenCard.suit}${stolenCard.number} ${stolenCard.name}】`);
+      this.replay.log('skill', {
+        playerId: player.id,
+        skillId: SkillId.TUXI,
+        fromPlayerId: victim.id,
+        card: serializeCard(stolenCard),
+      });
+    }
+
+    const logMessage = `${player.character.name} 发动【突袭】，获得了${stolenDetails.join('、')}`;
+    this.actionListeners.forEach(listener => listener({
+      action: GameAction.USE_SKILL,
+      playerId: player.id,
+      skillId: SkillId.TUXI,
+      logMessage,
+    }));
+
+    // 不足两张的部分正常摸牌补足
+    const remainingDraw = 2 - stealCount;
+    if (remainingDraw > 0) {
+      if (this.state.deck.length < remainingDraw) {
+        this.reshuffleDiscardPile();
+      }
+      const drawResult = this.cardManager.draw(this.state.deck, Math.min(remainingDraw, this.state.deck.length));
+      player.handCards.push(...drawResult.cards);
+      this.state.deck = drawResult.remaining;
+      this.saveDeckState(`${player.character.name}突袭补摸牌`, [...drawResult.cards]);
+      this.replay.log('draw', {
+        playerId: player.id,
+        cards: drawResult.cards.map(serializeCard),
+        count: drawResult.cards.length,
+      });
+    }
+
+    return true;
   }
 
   // 从弃牌堆重新洗牌到牌堆
@@ -857,6 +1005,12 @@ export class GameEngine {
     // 记录牌堆和弃牌堆变化
     this.saveDeckState('重新洗牌');
     this.saveDiscardPileState('重新洗牌');
+
+    // 记录洗牌后的新牌堆顺序（复现对局的关键事件）
+    this.replay.log('reshuffle', {
+      deckOrder: this.state.deck.map(serializeCard),
+      deckCount: this.state.deck.length,
+    });
   }
 
   // 处理AI出牌
@@ -866,8 +1020,8 @@ export class GameEngine {
     console.log(`AI ${player.character.name} 的回合执行完成`);
   }
 
-  // 出牌阶段
-  playCard(playerId: string, cardId: string, targetIds?: string[]): boolean {
+  // 出牌阶段（asCardName：技能转换出牌，如武圣将红色牌当【杀】使用）
+  playCard(playerId: string, cardId: string, targetIds?: string[], asCardName?: string): boolean {
     // 检查当前是否是出牌阶段
     if (this.state.phase !== GamePhase.PLAY) {
       console.log(`出牌失败: 当前不是出牌阶段，当前阶段是 ${this.state.phase}`);
@@ -887,10 +1041,48 @@ export class GameEngine {
     }
 
     const card = player.handCards[cardIndex];
-    console.log(`${player.character.name} 尝试使用 ${card.name}`);
+
+    // 技能转换出牌校验（武圣/龙胆/国色）
+    let effectiveCard = card;
+    if (asCardName) {
+      if (!this.canTransformCard(player, card, asCardName)) {
+        console.log(`出牌失败: ${player.character.name} 无法将【${card.name}】当作【${asCardName}】使用`);
+        return false;
+      }
+      const transformedType = asCardName === BasicCardName.ATTACK ? CardType.BASIC : CardType.SPELL;
+      effectiveCard = { ...card, name: asCardName, type: transformedType, description: `由【${card.name}】转化` };
+    }
+
+    // 杀使用次数限制（每回合1张；诸葛连弩/咆哮除外），转换出的杀同样受限（先于技能日志，避免失败时误记）
+    if (isAttackCardName(effectiveCard.name) && !this.canUseAttackThisTurn(player.id)) {
+      console.log(`出牌失败: ${player.character.name} 本回合已使用过【杀】`);
+      return false;
+    }
+
+    // 记录技能转换（转换校验与次数检查已通过）
+    if (asCardName) {
+      const skillId = this.getTransformSkillId(player, card, asCardName);
+      const logMessage = `${player.character.name} 发动【${skillId === SkillId.WUSHENG ? '武圣' : skillId === SkillId.LONGDAN ? '龙胆' : '国色'}】，将【${card.suit}${card.number} ${card.name}】当作【${asCardName}】使用`;
+      console.log(logMessage);
+      this.actionListeners.forEach(listener => listener({
+        action: GameAction.USE_SKILL,
+        playerId: player.id,
+        skillId,
+        logMessage,
+      }));
+      this.replay.log('skill', {
+        playerId: player.id,
+        skillId,
+        effect: 'transform',
+        card: serializeCard(card),
+        asCardName,
+      });
+    }
+
+    console.log(`${player.character.name} 尝试使用 ${effectiveCard.name}`);
 
     // 执行卡牌效果
-    const effectSuccess = this.executeCardEffect(player, card, targetIds);
+    const effectSuccess = this.executeCardEffect(player, effectiveCard, targetIds);
     if (!effectSuccess) {
       console.log(`出牌失败: 卡牌效果执行失败`);
       return false;
@@ -898,8 +1090,8 @@ export class GameEngine {
 
     // 对于装备牌，保存日志消息到卡牌对象（在移除前）
     let equipmentLogMessage: string | undefined;
-    if (card.type === CardType.EQUIPMENT) {
-      equipmentLogMessage = (card as any).logMessage;
+    if (effectiveCard.type === CardType.EQUIPMENT) {
+      equipmentLogMessage = (effectiveCard as any).logMessage;
     }
 
     // 移除手牌
@@ -910,15 +1102,36 @@ export class GameEngine {
       (card as any).logMessage = equipmentLogMessage;
     }
 
-    // 装备牌会被executeEquipmentCard放到装备区，不需要再放到弃牌堆
-    // 只有非装备牌才放到弃牌堆
-    if (card.type !== CardType.EQUIPMENT) {
-      this.state.discardPile.push(card);
-      // 记录弃牌堆变化（变化的牌是使用的牌）
-      this.saveDiscardPileState(`${player.character.name}使用${card.name}`, [card]);
+    // 统计本回合使用的杀（克己技能判断用；转换出牌同样计入）
+    if (isAttackCardName(effectiveCard.name)) {
+      this.attacksThisTurn++;
     }
 
-    console.log(`${player.character.name} 成功使用了 ${card.name}`);
+    // 装备牌会被executeEquipmentCard放到装备区，不需要再放到弃牌堆
+    // 只有非装备牌才放到弃牌堆
+    if (effectiveCard.type !== CardType.EQUIPMENT) {
+      // 奸雄（曹操）：若此伤害牌已被曹操在受伤时获得（伤害发生在AI自动响应等场景，牌尚在结算中），直接交给曹操
+      const claimedBy = (effectiveCard as any).__claimedByJianXiong as string | undefined;
+      const claimer = claimedBy ? this.state.players.find(p => p.id === claimedBy && !p.isDead) : undefined;
+      if (claimer) {
+        claimer.handCards.push(card);
+        console.log(`${claimer.character.name} 发动【奸雄】，获得了【${card.suit}${card.number} ${card.name}】`);
+      } else {
+        this.state.discardPile.push(card);
+      }
+      // 记录弃牌堆变化（变化的牌是使用的牌）
+      this.saveDiscardPileState(`${player.character.name}使用${effectiveCard.name}`, [card]);
+    }
+
+    console.log(`${player.character.name} 成功使用了 ${effectiveCard.name}`);
+
+    // 记录回放事件
+    this.replay.log('play_card', {
+      playerId: player.id,
+      card: serializeCard(card),
+      asCardName: asCardName || undefined,
+      targetIds,
+    });
 
     // 更新目标的怀疑度（如果目标存在且是AI）
     if (targetIds && targetIds.length > 0) {
@@ -943,6 +1156,74 @@ export class GameEngine {
     // 这里只返回成功状态
 
     return true;
+  }
+
+  // 技能转换出牌校验（武圣：红色牌当杀；龙胆：闪当杀；国色：红桃牌当乐不思蜀）
+  private canTransformCard(player: Player, card: Card, asCardName: string): boolean {
+    return this.getTransformSkillId(player, card, asCardName) !== undefined;
+  }
+
+  // 本回合是否还能使用【杀】（诸葛连弩/咆哮不限次数）
+  canUseAttackThisTurn(playerId: string): boolean {
+    const player = this.state.players.find(p => p.id === playerId);
+    if (!player) return false;
+    if (player.equipment.weapon?.name === '诸葛连弩') return true;
+    if (hasSkill(player, SkillId.PAOXIAO)) return true;
+    return this.attacksThisTurn < GAME_CONFIG.ATTACK.MAX_PER_TURN;
+  }
+
+  // 发动技能（苦肉：出牌阶段失去1点体力摸两张牌；濒死后由濒死流程补摸）
+  useSkill(playerId: string, skillId: string): boolean {
+    if (this.state.phase !== GamePhase.PLAY) {
+      console.log(`发动技能失败: 当前不是出牌阶段`);
+      return false;
+    }
+
+    const player = this.state.players.find(p => p.id === playerId);
+    if (!player || player.isDead) return false;
+
+    // 只有当前回合玩家可在出牌阶段发动主动技
+    const currentPlayer = this.getCurrentPlayer();
+    if (currentPlayer.id !== playerId) return false;
+
+    if (skillId === SkillId.KUROU) {
+      if (!hasSkill(player, SkillId.KUROU)) return false;
+
+      const logMessage = `${player.character.name} 发动【苦肉】，失去1点体力，摸两张牌`;
+      console.log(logMessage);
+      this.actionListeners.forEach(listener => listener({
+        action: GameAction.USE_SKILL,
+        playerId: player.id,
+        skillId: SkillId.KUROU,
+        logMessage,
+      }));
+      this.replay.log('skill', { playerId: player.id, skillId: SkillId.KUROU, effect: 'hp-1 draw-2' });
+
+      // 失去1点体力（进入濒死则由濒死流程处理，pendingDraw=2 保证救回后补摸）
+      this.loseHp(player.id, 1, 2);
+      return true;
+    }
+
+    console.log(`发动技能失败: 未知或不可主动发动的技能 ${skillId}`);
+    return false;
+  }
+
+  // 返回可执行该转换的技能ID（不可转换则返回 undefined）
+  private getTransformSkillId(player: Player, card: Card, asCardName: string): string | undefined {
+    if (card.type === CardType.EQUIPMENT) return undefined;
+    if (asCardName === BasicCardName.ATTACK) {
+      // 不需要转换：本身已是杀
+      if (isAttackCardName(card.name)) return undefined;
+      if (hasSkill(player, SkillId.WUSHENG) && card.color === CardColor.RED) return SkillId.WUSHENG;
+      if (hasSkill(player, SkillId.LONGDAN) && card.name === BasicCardName.DODGE) return SkillId.LONGDAN;
+      return undefined;
+    }
+    if (asCardName === SpellCardName.INDULGENCE) {
+      if (card.name === SpellCardName.INDULGENCE) return undefined;
+      if (hasSkill(player, SkillId.GUOSE) && card.suit === CardSuit.HEART) return SkillId.GUOSE;
+      return undefined;
+    }
+    return undefined;
   }
 
   // 执行卡牌效果
@@ -972,6 +1253,12 @@ export class GameEngine {
         const target = targets[0];
         if (target.isDead) return false;
 
+        // 空城（诸葛亮）：没有手牌时不能成为杀的目标
+        if (hasSkill(target, SkillId.KONGCHENG) && target.handCards.length === 0) {
+          console.log(`${target.character.name} 发动【空城】，没有手牌时不能成为【杀】的目标`);
+          return false;
+        }
+
         // 检查攻击距离
         const canAttack = DistanceCalculator.canAttack(player, target, this.state.players);
         if (!canAttack) {
@@ -995,9 +1282,13 @@ export class GameEngine {
             damage: 1,
             responseType: ResponseType.DODGE,
             damageType: damageType,
+            // 无双（吕布）：目标需连续打出两张闪
+            remainingResponses: hasSkill(player, SkillId.WUSHUANG) ? 2 : 1,
           },
           resolved: false,
           result: false,
+          // 记录源牌（奸雄：受伤后获得此牌）
+          sourceCard: card,
         };
 
         // 进入响应阶段
@@ -1270,6 +1561,12 @@ export class GameEngine {
         const stealTarget = targets[0];
         if (stealTarget.isDead) return false;
 
+        // 谦逊（陆逊）：不能成为顺手牵羊的目标
+        if (hasSkill(stealTarget, SkillId.QIANXUN)) {
+          console.log(`${stealTarget.character.name} 发动【谦逊】，不能成为【顺手牵羊】的目标`);
+          return false;
+        }
+
         // 检查距离限制（顺手牵羊距离为1）
         const stealDistance = DistanceCalculator.calculateDistance(player, stealTarget, this.state.players);
         if (stealDistance > 1) {
@@ -1390,6 +1687,8 @@ export class GameEngine {
         } else if (dismantleItem.type === 'equipment' && dismantleItem.key) {
           // 从装备区移除
           dismantleTarget.equipment[dismantleItem.key as keyof Player['equipment']] = undefined;
+          // 枭姬（孙尚香）：失去装备区里的一张牌后摸两张牌
+          this.triggerXiaoJi(dismantleTarget, '装备被过河拆桥');
         }
 
         // 放入弃牌堆
@@ -1477,6 +1776,13 @@ export class GameEngine {
         if (targets.length === 0) return false;
         const indulgenceTarget = targets[0];
         if (indulgenceTarget.isDead) return false;
+
+        // 谦逊（陆逊）：不能成为乐不思蜀的目标
+        if (hasSkill(indulgenceTarget, SkillId.QIANXUN)) {
+          console.log(`${indulgenceTarget.character.name} 发动【谦逊】，不能成为【乐不思蜀】的目标`);
+          return false;
+        }
+
         if (indulgenceTarget.delayedSpells.indulgence) {
           console.log(`${indulgenceTarget.character.name} 已经有【乐不思蜀】了`);
           return false;
@@ -1630,6 +1936,9 @@ export class GameEngine {
       // 记录弃牌堆变化
       this.saveDiscardPileState(`${player.character.name}替换装备`, [currentEquipment]);
       logMessage = `${player.character.name} 替换装备：弃置了【${currentEquipment.suit}${currentEquipment.number} ${currentEquipment.name}】，装备了【${card.suit}${card.number} ${card.name}】`;
+
+      // 枭姬（孙尚香）：失去装备区里的一张牌后摸两张牌
+      this.triggerXiaoJi(player, '替换装备');
     } else {
       console.log(`${player.character.name} 装备了【${card.suit}${card.number} ${card.name}】`);
       logMessage = `${player.character.name} 装备了【${card.suit}${card.number} ${card.name}】`;
@@ -1651,6 +1960,22 @@ export class GameEngine {
     const maxCards = player.character.hp;
 
     console.log(`弃牌阶段: ${player.character.name}, 手牌${player.handCards.length}, 上限${maxCards}`);
+
+    // 克己（吕蒙）：本回合未使用或打出过杀，跳过弃牌阶段
+    if (hasSkill(player, SkillId.KEJI) && this.attacksThisTurn === 0 && player.handCards.length > maxCards) {
+      const logMessage = `${player.character.name} 发动【克己】，本回合未使用过【杀】，跳过弃牌阶段`;
+      console.log(logMessage);
+      this.actionListeners.forEach(listener => listener({
+        action: GameAction.USE_SKILL,
+        playerId: player.id,
+        skillId: SkillId.KEJI,
+        logMessage,
+      }));
+      this.replay.log('skill', { playerId: player.id, skillId: SkillId.KEJI, effect: 'skip_discard' });
+      this.state.phase = GamePhase.TURN_END;
+      this.processTurn();
+      return;
+    }
 
     if (player.handCards.length > maxCards) {
       const cardsToDiscard = player.handCards.length - maxCards;
@@ -1679,6 +2004,13 @@ export class GameEngine {
 
         // 记录弃牌堆变化
         this.saveDiscardPileState(`${player.character.name}弃牌`, discardedCards);
+
+        // 记录回放事件
+        this.replay.log('discard', {
+          playerId: player.id,
+          reason: 'discard_phase',
+          cards: discardedCards.map(serializeCard),
+        });
 
         // AI弃牌完成后通知监听器，记录所有弃置的牌
         this.actionListeners.forEach(listener => listener({
@@ -1739,6 +2071,45 @@ export class GameEngine {
     if (this.state.phase === GamePhase.GAME_OVER) {
       console.log('游戏已结束，不再进入下一回合');
       return;
+    }
+
+    // 崩坏（董卓）：回合结束时若体力不是全场最低则失去1点体力
+    if (hasSkill(player, SkillId.BENGHUAI) && !player.isDead && player.character.hp > 0) {
+      const alivePlayers = this.state.players.filter(p => !p.isDead);
+      const minHp = Math.min(...alivePlayers.map(p => p.character.hp));
+      if (player.character.hp > minHp) {
+        player.character.hp -= 1; // 失去体力（非伤害，不触发伤害技能）
+        const logMessage = `${player.character.name} 的【崩坏】触发：体力不是全场最低，失去1点体力，剩余体力: ${player.character.hp}`;
+        console.log(logMessage);
+        this.actionListeners.forEach(listener => listener({
+          action: GameAction.USE_SKILL,
+          playerId: player.id,
+          skillId: SkillId.BENGHUAI,
+          logMessage,
+        }));
+        this.replay.log('skill', {
+          playerId: player.id,
+          skillId: SkillId.BENGHUAI,
+          effect: 'lose_hp',
+          hpAfter: player.character.hp,
+        });
+        if (player.character.hp <= 0) {
+          this.replay.log('dying', { playerId: player.id, reason: 'benghuai' });
+          // 标记回合末濒死，濒死结算完成后由 exitDyingPhase 恢复回合流程
+          this.pendingTurnEndResume = true;
+          this.enterDyingPhase(player.id);
+          // AI 的濒死会在 enterDyingPhase 内同步结算（resume 标记已被消费并推进回合）
+          if (this.pendingTurnEndResume) {
+            // 人类玩家濒死等待自救中，暂停回合结束流程
+            return;
+          }
+          // AI 濒死已同步结算完成（含死亡与获救两种情况）
+          if (this.state.phase !== GamePhase.GAME_OVER) {
+            this.nextTurn();
+          }
+          return;
+        }
+      }
     }
 
     this.nextTurn();
@@ -1959,6 +2330,8 @@ export class GameEngine {
             isResponse: false,
             logMessage: `${player.character.name} 脱离濒死状态，【苦肉】摸${pendingDraw}张牌: ${drawnCardNames}`,
           }));
+          // 崩坏回合末濒死结算后恢复回合流程
+          this.resumeTurnEndIfNeeded();
           return; // 已经发送了通知，直接返回
         }
       }
@@ -1977,10 +2350,54 @@ export class GameEngine {
         }));
       }
     }
+
+    // 崩坏回合末濒死：结算完成后恢复回合流程（进入下一回合）
+    this.resumeTurnEndIfNeeded();
   }
 
-  // 造成伤害
-  dealDamage(fromId: string, toId: string, amount: number, damageType?: 'normal' | 'fire' | 'thunder'): void {
+  // 崩坏回合末濒死结算完成后的回合流程恢复
+  private resumeTurnEndIfNeeded(): void {
+    if (!this.pendingTurnEndResume) return;
+    this.pendingTurnEndResume = false;
+    if (this.state.phase !== GamePhase.GAME_OVER) {
+      this.nextTurn();
+    }
+  }
+
+  // 失去体力（不是伤害：无来源、不触发受伤技能；苦肉用）
+  // pendingDraw：体力降为0进入濒死后，被救回时需要补摸的牌数
+  loseHp(playerId: string, amount: number, pendingDraw?: number): void {
+    const player = this.state.players.find(p => p.id === playerId);
+    if (!player || player.isDead) return;
+
+    player.character.hp -= amount;
+    console.log(`${player.character.name} 失去 ${amount} 点体力，剩余体力: ${player.character.hp}`);
+    this.replay.log('lose_hp', { playerId, amount, hpAfter: player.character.hp });
+
+    if (player.character.hp <= 0) {
+      this.replay.log('dying', { playerId, reason: 'lose_hp' });
+      this.enterDyingPhase(player.id, pendingDraw);
+      return;
+    }
+
+    // 未濒死：直接执行苦肉等技能的补摸效果
+    if (pendingDraw && pendingDraw > 0) {
+      if (this.state.deck.length < pendingDraw) {
+        this.reshuffleDiscardPile();
+      }
+      const drawResult = this.cardManager.draw(this.state.deck, Math.min(pendingDraw, this.state.deck.length));
+      player.handCards.push(...drawResult.cards);
+      this.state.deck = drawResult.remaining;
+      this.saveDeckState(`${player.character.name}苦肉摸牌`, [...drawResult.cards]);
+      this.replay.log('draw', {
+        playerId,
+        cards: drawResult.cards.map(serializeCard),
+        count: drawResult.cards.length,
+      });
+    }
+  }
+
+  dealDamage(fromId: string, toId: string, amount: number, damageType?: 'normal' | 'fire' | 'thunder', sourceCard?: Card): void {
     const fromPlayer = this.state.players.find(p => p.id === fromId);
     const target = this.state.players.find(p => p.id === toId);
     if (!target || target.isDead) return;
@@ -1991,10 +2408,171 @@ export class GameEngine {
     const damageTypeText = damageType === 'fire' ? '火焰' : damageType === 'thunder' ? '雷电' : '';
     console.log(`${target.character.name} 受到 ${amount} 点${damageTypeText}伤害，剩余体力: ${target.character.hp}`);
 
+    // 记录回放事件
+    this.replay.log('damage', {
+      from: fromId,
+      to: toId,
+      amount,
+      damageType: damageType || 'normal',
+      sourceCardId: sourceCard?.id,
+      hpAfter: target.character.hp,
+    });
+
     // 如果体力降至0或以下，进入濒死阶段
     if (target.character.hp <= 0) {
       console.log(`${target.character.name} 体力降至0或以下，进入濒死阶段`);
+      this.replay.log('dying', { playerId: toId, reason: 'damage' });
       this.enterDyingPhase(target.id);
+      return;
+    }
+
+    // 受伤后技能（奸雄/反馈/刚烈）：目标存活时触发，防止技能连锁伤害无限递归
+    if (this.damageDepth < 3) {
+      this.damageDepth++;
+      try {
+        this.triggerAfterDamageSkills(target, fromPlayer, sourceCard);
+      } finally {
+        this.damageDepth--;
+      }
+    }
+  }
+
+  // 受伤后触发的技能（奸雄/反馈/刚烈）
+  private triggerAfterDamageSkills(target: Player, fromPlayer: Player | undefined, sourceCard: Card | undefined): void {
+    // 奸雄（曹操）：受到伤害后获得造成伤害的牌
+    if (hasSkill(target, SkillId.JIANXIONG) && sourceCard && !(sourceCard as any).__claimedByJianXiong) {
+      (sourceCard as any).__claimedByJianXiong = target.id;
+      // 若牌已进入弃牌堆，直接移除并交给曹操；若牌尚在结算中（如AI自动响应），
+      // 由 playCard 结束时检查 __claimedByJianXiong 标记交给曹操
+      const discardIndex = this.state.discardPile.findIndex(c => c.id === sourceCard.id);
+      if (discardIndex !== -1) {
+        this.state.discardPile.splice(discardIndex, 1);
+        target.handCards.push(sourceCard);
+        const logMessage = `${target.character.name} 发动【奸雄】，获得了【${sourceCard.suit}${sourceCard.number} ${sourceCard.name}】`;
+        console.log(logMessage);
+        this.actionListeners.forEach(listener => listener({
+          action: GameAction.USE_SKILL,
+          playerId: target.id,
+          skillId: SkillId.JIANXIONG,
+          logMessage,
+        }));
+      }
+      this.replay.log('skill', {
+        playerId: target.id,
+        skillId: SkillId.JIANXIONG,
+        effect: 'claim_card',
+        card: serializeCard(sourceCard),
+      });
+    }
+
+    // 反馈（司马懿）：受到伤害后获得伤害来源的一张牌（优先随机手牌，其次武器）
+    if (hasSkill(target, SkillId.FANKUI) && fromPlayer && !fromPlayer.isDead && fromPlayer.id !== target.id) {
+      let stolenCard: Card | undefined;
+      let stolenFrom = '手牌';
+      if (fromPlayer.handCards.length > 0) {
+        const index = Math.floor(Math.random() * fromPlayer.handCards.length);
+        stolenCard = fromPlayer.handCards.splice(index, 1)[0];
+      } else if (fromPlayer.equipment.weapon) {
+        stolenCard = fromPlayer.equipment.weapon;
+        fromPlayer.equipment.weapon = undefined;
+        stolenFrom = '装备区';
+        // 枭姬不触发（反馈是获得而非失去自己的装备）
+      }
+
+      if (stolenCard) {
+        const newCard = { ...stolenCard, id: GameEngine.generateUniqueCardId() };
+        target.handCards.push(newCard);
+        const logMessage = `${target.character.name} 发动【反馈】，获得了 ${fromPlayer.character.name} ${stolenFrom}的一张牌`;
+        console.log(logMessage);
+        this.actionListeners.forEach(listener => listener({
+          action: GameAction.USE_SKILL,
+          playerId: target.id,
+          skillId: SkillId.FANKUI,
+          logMessage,
+        }));
+        // 通知UI播放技能偷牌动画
+        this.actionListeners.forEach(listener => listener({
+          action: GameAction.SKILL_STEAL_CARD,
+          playerId: target.id,
+          stolenCard: newCard,
+          stolenFromPlayerId: fromPlayer.id,
+        }));
+        this.replay.log('skill', {
+          playerId: target.id,
+          skillId: SkillId.FANKUI,
+          fromPlayerId: fromPlayer.id,
+          card: serializeCard(stolenCard),
+        });
+      }
+    }
+
+    // 刚烈（夏侯惇）：受到伤害后判定，若非红桃则伤害来源弃置两张手牌或受到1点伤害
+    if (hasSkill(target, SkillId.GANGLIE) && fromPlayer && !fromPlayer.isDead && fromPlayer.id !== target.id) {
+      if (this.state.deck.length === 0) {
+        this.reshuffleDiscardPile();
+      }
+      if (this.state.deck.length === 0) return;
+
+      const judgeCard = this.state.deck.shift()!;
+      this.state.discardPile.push(judgeCard);
+      const effective = judgeCard.suit !== CardSuit.HEART;
+      console.log(`${target.character.name} 发动【刚烈】，判定牌为【${judgeCard.suit}${judgeCard.number}】，${effective ? '判定生效' : '判定失效'}`);
+
+      // 通知UI播放判定动画
+      this.actionListeners.forEach(listener => listener({
+        action: GameAction.JUDGE,
+        playerId: target.id,
+        judgeType: 'ganglie',
+        judgeCard,
+        isEffective: effective,
+      }));
+      this.replay.log('judge', {
+        playerId: target.id,
+        judgeType: 'ganglie',
+        card: serializeCard(judgeCard),
+        effective,
+      });
+
+      if (!effective) return;
+
+      if (fromPlayer.handCards.length >= 2) {
+        // 伤害来源弃置两张手牌（随机，与弃牌阶段超时自动弃牌策略一致）
+        const discardedCards: Card[] = [];
+        for (let i = 0; i < 2; i++) {
+          const index = Math.floor(Math.random() * fromPlayer.handCards.length);
+          const card = fromPlayer.handCards.splice(index, 1)[0];
+          this.state.discardPile.push(card);
+          discardedCards.push(card);
+        }
+        this.saveDiscardPileState(`${fromPlayer.character.name}刚烈弃牌`, discardedCards);
+        const cardNames = discardedCards.map(c => `【${c.suit}${c.number} ${c.name}】`).join('、');
+        const logMessage = `${fromPlayer.character.name} 受【刚烈】影响，弃置了${cardNames}`;
+        console.log(logMessage);
+        this.actionListeners.forEach(listener => listener({
+          action: GameAction.PLAY_CARD,
+          playerId: fromPlayer.id,
+          cardName: '刚烈弃牌',
+          targetIds: [target.id],
+          isEffectResult: true,
+          logMessage,
+        }));
+        this.replay.log('discard', {
+          playerId: fromPlayer.id,
+          reason: 'ganglie',
+          cards: discardedCards.map(serializeCard),
+        });
+      } else {
+        // 手牌不足两张，受到夏侯惇造成的1点伤害（可能连锁触发其他技能）
+        const logMessage = `${fromPlayer.character.name} 受【刚烈】影响，手牌不足两张，受到1点伤害`;
+        console.log(logMessage);
+        this.actionListeners.forEach(listener => listener({
+          action: GameAction.USE_SKILL,
+          playerId: target.id,
+          skillId: SkillId.GANGLIE,
+          logMessage,
+        }));
+        this.dealDamage(target.id, fromPlayer.id, 1, 'normal');
+      }
     }
   }
 
@@ -2072,6 +2650,12 @@ export class GameEngine {
 
     // 检查游戏结束
     this.checkGameOver();
+    // 死亡导致的牌转移记录（弃牌堆收到的牌）
+    this.replay.log('discard', {
+      playerId: player.id,
+      reason: 'death',
+      cards: discardedCards.map(serializeCard),
+    });
   }
 
   // 弃置所有手牌和装备（主公杀死忠臣时）
@@ -2224,7 +2808,13 @@ export class GameEngine {
     switch (action.action) {
       case GameAction.PLAY_CARD:
         if (action.cardId) {
-          success = this.playCard(action.playerId, action.cardId, action.targetIds);
+          success = this.playCard(action.playerId, action.cardId, action.targetIds, action.asCardName);
+        }
+        break;
+      case GameAction.USE_SKILL:
+        // 主动技能（苦肉等）
+        if (action.skillId) {
+          success = this.useSkill(action.playerId, action.skillId);
         }
         break;
       case GameAction.END_TURN:
@@ -2321,14 +2911,26 @@ export class GameEngine {
 
       // 验证响应牌是否正确
       let isValidResponse = false;
+      let transformedByLongdan = false; // 龙胆：杀↔闪转换响应
+      const isAttackName = responseCard.name === BasicCardName.ATTACK ||
+        responseCard.name === BasicCardName.THUNDER_ATTACK ||
+        responseCard.name === BasicCardName.FIRE_ATTACK_CARD;
+      const hasLongdan = hasSkill(targetPlayer, SkillId.LONGDAN);
+
       if (pendingResponse.request.responseType === ResponseType.ATTACK) {
         // 南蛮入侵：普通杀、雷杀、火杀都可以响应
-        isValidResponse = responseCard.name === BasicCardName.ATTACK ||
-          responseCard.name === BasicCardName.THUNDER_ATTACK ||
-          responseCard.name === BasicCardName.FIRE_ATTACK_CARD;
+        isValidResponse = isAttackName ||
+          // 龙胆：闪可当杀响应（南蛮入侵/决斗）
+          (hasLongdan && responseCard.name === BasicCardName.DODGE);
+        transformedByLongdan = isValidResponse && !isAttackName;
       } else {
         // 其他情况：直接匹配牌名
-        isValidResponse = responseCard.name === pendingResponse.request.responseCardName;
+        const needDodge = pendingResponse.request.responseCardName === BasicCardName.DODGE;
+        const needAttack = pendingResponse.request.responseCardName === BasicCardName.ATTACK;
+        isValidResponse = responseCard.name === pendingResponse.request.responseCardName ||
+          // 龙胆：需要闪时杀可当闪；需要杀时（决斗）闪可当杀
+          (hasLongdan && ((needDodge && isAttackName) || (needAttack && responseCard.name === BasicCardName.DODGE)));
+        transformedByLongdan = isValidResponse && responseCard.name !== pendingResponse.request.responseCardName;
       }
 
       if (!isValidResponse) {
@@ -2345,13 +2947,62 @@ export class GameEngine {
         this.saveDiscardPileState(`${targetPlayer.character.name}打出响应`, [playedCard]);
       }
 
-      const logMessage = `${targetPlayer.character.name} 打出了【${responseCard.name}】，抵消了【${pendingResponse.request.cardName}】`;
+      // 龙胆转换响应：记录技能发动（回放用）
+      if (transformedByLongdan) {
+        this.replay.log('skill', {
+          playerId: targetPlayer.id,
+          skillId: SkillId.LONGDAN,
+          effect: 'transform_response',
+          card: serializeCard(responseCard),
+          asCardName: pendingResponse.request.responseCardName,
+        });
+      }
+
+      // 记录响应事件（回放用）
+      this.replay.log('respond', {
+        playerId: targetPlayer.id,
+        card: serializeCard(responseCard),
+        to: pendingResponse.request.cardName,
+        success: true,
+      });
+
+      const logMessage = transformedByLongdan
+        ? `${targetPlayer.character.name} 发动【龙胆】，将【${responseCard.suit}${responseCard.number} ${responseCard.name}】当作【${pendingResponse.request.responseCardName}】打出，抵消了【${pendingResponse.request.cardName}】`
+        : `${targetPlayer.character.name} 打出了【${responseCard.name}】，抵消了【${pendingResponse.request.cardName}】`;
       console.log(logMessage);
 
       if (isMultiTarget) {
         // 多目标响应：更新队列并处理下一个目标
         return this.handleMultiTargetResponse(pendingResponse, targetPlayer.id, cardId, true, logMessage);
       } else {
+        // 无双（吕布）：目标需连续打出两张【闪】，第一张打出后继续等待第二张
+        if ((pendingResponse.request.remainingResponses || 1) > 1) {
+          pendingResponse.request.remainingResponses = (pendingResponse.request.remainingResponses || 1) - 1;
+          console.log(`【无双】${targetPlayer.character.name} 还需再打出一张【${pendingResponse.request.responseCardName}】`);
+          this.replay.log('respond', {
+            playerId: targetPlayer.id,
+            card: serializeCard(responseCard),
+            to: pendingResponse.request.cardName,
+            success: true,
+            remainingResponses: pendingResponse.request.remainingResponses,
+          });
+          // 通知 UI（响应未结束，等待下一张闪）
+          this.actionListeners.forEach(listener => listener({
+            action: GameAction.PLAY_CARD,
+            playerId: targetPlayer.id,
+            cardId: cardId,
+            cardName: responseCard.name,
+            targetIds: [sourcePlayer.id],
+            isResponse: true,
+            logMessage: `【无双】${logMessage}，还需再打出一张【${pendingResponse.request.responseCardName}】`,
+          }));
+          // 如果目标是AI，继续自动响应第二张
+          if (targetPlayer.isAI) {
+            setTimeout(() => this.processAIResponse(targetPlayer), 600);
+          }
+          return true;
+        }
+
         // 单目标响应（普通杀）
         pendingResponse.resolved = true;
         pendingResponse.result = true;
@@ -2542,6 +3193,7 @@ export class GameEngine {
 
     // AI检查手牌中是否有可以响应的牌
     let responseCard: Card | undefined;
+    const aiHasLongdan = hasSkill(targetPlayer, SkillId.LONGDAN);
 
     if (pendingResponse.request.responseType === ResponseType.ATTACK) {
       // 南蛮入侵：需要打出杀（普通杀、雷杀、火杀都可以）
@@ -2549,10 +3201,22 @@ export class GameEngine {
         c.name === BasicCardName.ATTACK ||
         c.name === BasicCardName.THUNDER_ATTACK ||
         c.name === BasicCardName.FIRE_ATTACK_CARD
-      );
+      ) ||
+        // 龙胆：闪可当杀响应（南蛮入侵/决斗）
+        (aiHasLongdan
+          ? targetPlayer.handCards.find(c => c.name === BasicCardName.DODGE)
+          : undefined);
     } else {
       // 其他情况（闪、无懈可击）
-      responseCard = targetPlayer.handCards.find(c => c.name === pendingResponse.request.responseCardName);
+      responseCard = targetPlayer.handCards.find(c => c.name === pendingResponse.request.responseCardName) ||
+        // 龙胆：需要闪时杀可当闪、需要杀时（决斗）闪可当杀
+        (aiHasLongdan && (pendingResponse.request.responseCardName === BasicCardName.DODGE ||
+          pendingResponse.request.responseCardName === BasicCardName.ATTACK)
+          ? targetPlayer.handCards.find(c =>
+            pendingResponse.request.responseCardName === BasicCardName.DODGE
+              ? (c.name === BasicCardName.ATTACK || c.name === BasicCardName.THUNDER_ATTACK || c.name === BasicCardName.FIRE_ATTACK_CARD)
+              : c.name === BasicCardName.DODGE)
+          : undefined);
     }
 
     if (responseCard) {
@@ -2701,12 +3365,16 @@ export class GameEngine {
         return false;
       }
 
-      // 验证是否是杀（普通杀、雷杀、火杀都可以）
+      // 验证是否是杀（普通杀、雷杀、火杀都可以；龙胆可用闪当杀）
       const isValidAttack = attackCard.name === BasicCardName.ATTACK ||
         attackCard.name === BasicCardName.THUNDER_ATTACK ||
         attackCard.name === BasicCardName.FIRE_ATTACK_CARD;
+      // 龙胆（赵云）：闪可当杀打出（决斗）
+      const transformedByLongdan = !isValidAttack &&
+        hasSkill(player, SkillId.LONGDAN) &&
+        attackCard.name === BasicCardName.DODGE;
 
-      if (!isValidAttack) {
+      if (!isValidAttack && !transformedByLongdan) {
         console.log(`respondToDuel 失败: 不是杀牌`);
         return false;
       }
@@ -2719,8 +3387,27 @@ export class GameEngine {
         this.saveDiscardPileState(`${player.character.name}决斗出杀`, [playedCard]);
       }
 
+      // 龙胆转换响应：记录技能发动（回放用）
+      if (transformedByLongdan) {
+        this.replay.log('skill', {
+          playerId: player.id,
+          skillId: SkillId.LONGDAN,
+          effect: 'transform_response',
+          card: serializeCard(attackCard),
+          asCardName: BasicCardName.ATTACK,
+        });
+      }
+      this.replay.log('respond', {
+        playerId: player.id,
+        card: serializeCard(attackCard),
+        to: '决斗',
+        success: true,
+      });
+
       const otherPlayer = playerId === challenger.id ? target : challenger;
-      const logMessage = `${player.character.name} 打出【${attackCard.name}】，${otherPlayer.character.name} 需要继续出杀`;
+      const logMessage = transformedByLongdan
+        ? `${player.character.name} 发动【龙胆】，将【${attackCard.suit}${attackCard.number} ${attackCard.name}】当作【杀】打出，${otherPlayer.character.name} 需要继续出杀`
+        : `${player.character.name} 打出【${attackCard.name}】，${otherPlayer.character.name} 需要继续出杀`;
       console.log(logMessage);
 
       // 触发监听器通知 UI 更新
@@ -2789,12 +3476,15 @@ export class GameEngine {
 
     console.log(`AI ${player.character.name} 正在考虑是否出杀响应决斗...`);
 
-    // 检查手牌中是否有杀
+    // 检查手牌中是否有杀（龙胆：闪可当杀响应决斗）
     const attackCard = player.handCards.find(c =>
       c.name === BasicCardName.ATTACK ||
       c.name === BasicCardName.THUNDER_ATTACK ||
       c.name === BasicCardName.FIRE_ATTACK_CARD
-    );
+    ) ||
+      (hasSkill(player, SkillId.LONGDAN)
+        ? player.handCards.find(c => c.name === BasicCardName.DODGE)
+        : undefined);
 
     if (attackCard) {
       // AI有杀，90%概率打出（决斗中通常愿意出杀）

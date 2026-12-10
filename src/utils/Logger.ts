@@ -13,6 +13,52 @@ const isElectron = (): boolean => {
   return false;
 };
 
+// 安全序列化单个 console 参数（处理循环引用、Error、DOM 节点）
+const safeStringifyArg = (arg: any): string => {
+  if (typeof arg === 'string') return arg;
+  if (arg instanceof Error) {
+    return `${arg.name}: ${arg.message}${arg.stack ? `\n${arg.stack}` : ''}`;
+  }
+  try {
+    const seen = new WeakSet<object>();
+    const text = JSON.stringify(arg, (_key, value) => {
+      if (typeof value === 'function') return '[Function]';
+      if (typeof value === 'undefined') return '[undefined]';
+      if (typeof value === 'bigint') return value.toString();
+      if (value instanceof Error) {
+        return { name: value.name, message: value.message, stack: value.stack };
+      }
+      if (typeof Node !== 'undefined' && value instanceof Node) {
+        return `[DOM ${value.nodeName}]`;
+      }
+      if (typeof value === 'object' && value !== null) {
+        if (seen.has(value)) return '[Circular]';
+        seen.add(value);
+      }
+      return value;
+    });
+    return text === undefined ? String(arg) : text;
+  } catch {
+    return String(arg);
+  }
+};
+
+const globalScope = globalThis as any;
+
+// 全局只保存一次原始 console，避免热更新后重复包装
+const getOriginalConsole = () => {
+  if (!globalScope.__cardgameOriginalConsole) {
+    globalScope.__cardgameOriginalConsole = {
+      log: console.log,
+      warn: console.warn,
+      error: console.error,
+      info: console.info,
+      debug: console.debug,
+    };
+  }
+  return globalScope.__cardgameOriginalConsole;
+};
+
 // 获取Electron IPC渲染器
 const getElectronIpc = () => {
   if (!isElectron()) {
@@ -42,18 +88,12 @@ class Logger {
   private originalConsole: { log: any; warn: any; error: any; info: any; debug: any } | null = null;
 
   constructor() {
-    // 先保存原始 console 方法
-    this.originalConsole = {
-      log: console.log,
-      warn: console.warn,
-      error: console.error,
-      info: console.info,
-      debug: console.debug
-    };
+    // 先保存原始 console 方法（全局只保存一次，避免热更新重复包装）
+    this.originalConsole = getOriginalConsole();
     
     this.isElectronEnv = isElectron();
-    this.originalConsole.log('[Logger] 是否在Electron环境:', this.isElectronEnv);
-    this.originalConsole.log('[Logger] userAgent:', navigator.userAgent);
+    this.originalConsole!.log('[Logger] 是否在Electron环境:', this.isElectronEnv);
+    this.originalConsole!.log('[Logger] userAgent:', navigator.userAgent);
     
     this.ipcRenderer = getElectronIpc();
     this.init();
@@ -95,7 +135,23 @@ class Logger {
           }
         }
       }) as EventListener);
-      
+
+      // 监听结构化回放日志事件（ReplayLogger 派发，逐条写入 replay_日期.jsonl）
+      window.addEventListener('game-replay', ((event: CustomEvent) => {
+        const detail = event.detail;
+        if (detail && typeof detail === 'object') {
+          this.saveReplayLog(detail);
+        }
+      }) as EventListener);
+
+      // 监听 UI 结构化日志事件（UILogger 派发，逐条写入 ui_日期.jsonl）
+      window.addEventListener('ui-log', ((event: CustomEvent) => {
+        const detail = event.detail;
+        if (detail && typeof detail === 'object') {
+          this.saveUILog(detail);
+        }
+      }) as EventListener);
+
       if (this.originalConsole) {
         this.originalConsole.log('[Logger] 已设置游戏日志事件监听器');
       }
@@ -115,47 +171,40 @@ class Logger {
   // 重写 console 方法，将控制台输出保存到文件
   private overrideConsole(): void {
     if (!this.ipcRenderer || !this.originalConsole) return;
+
+    // 全局守卫：热更新重新实例化时不再重复包装，避免同一条日志写两遍
+    if (globalScope.__cardgameConsoleOverridden) return;
+    globalScope.__cardgameConsoleOverridden = true;
     
     const originalConsole = this.originalConsole;
-    
+    const save = (level: string, args: any[]) => {
+      const message = args.map(safeStringifyArg).join(' ');
+      this.saveConsoleLog(level, message);
+    };
+
     console.log = (...args: any[]) => {
       originalConsole.log.apply(console, args);
-      const message = args.map(arg => 
-        typeof arg === 'object' ? JSON.stringify(arg) : String(arg)
-      ).join(' ');
-      this.saveConsoleLog('LOG', message);
+      save('LOG', args);
     };
     
     console.warn = (...args: any[]) => {
       originalConsole.warn.apply(console, args);
-      const message = args.map(arg => 
-        typeof arg === 'object' ? JSON.stringify(arg) : String(arg)
-      ).join(' ');
-      this.saveConsoleLog('WARN', message);
+      save('WARN', args);
     };
     
     console.error = (...args: any[]) => {
       originalConsole.error.apply(console, args);
-      const message = args.map(arg => 
-        typeof arg === 'object' ? JSON.stringify(arg) : String(arg)
-      ).join(' ');
-      this.saveConsoleLog('ERROR', message);
+      save('ERROR', args);
     };
     
     console.info = (...args: any[]) => {
       originalConsole.info.apply(console, args);
-      const message = args.map(arg => 
-        typeof arg === 'object' ? JSON.stringify(arg) : String(arg)
-      ).join(' ');
-      this.saveConsoleLog('INFO', message);
+      save('INFO', args);
     };
     
     console.debug = (...args: any[]) => {
       originalConsole.debug.apply(console, args);
-      const message = args.map(arg => 
-        typeof arg === 'object' ? JSON.stringify(arg) : String(arg)
-      ).join(' ');
-      this.saveConsoleLog('DEBUG', message);
+      save('DEBUG', args);
     };
     
     originalConsole.log('[Logger] 已重写 console 方法');
@@ -175,11 +224,33 @@ class Logger {
   // 保存游戏记录
   private async saveGameLog(message: string): Promise<void> {
     if (!this.ipcRenderer) return;
-    
+
     try {
       await this.ipcRenderer.invoke('save-game-log', message);
     } catch (e) {
       console.error('[Logger] 保存游戏记录失败:', e);
+    }
+  }
+
+  // 保存结构化回放日志（JSONL 格式，用于精确复现对局）
+  private async saveReplayLog(event: Record<string, unknown>): Promise<void> {
+    if (!this.ipcRenderer) return;
+
+    try {
+      await this.ipcRenderer.invoke('save-replay-log', event);
+    } catch (e) {
+      // 静默失败，避免干扰游戏流程
+    }
+  }
+
+  // 保存 UI 结构化日志（JSONL 格式，用于诊断界面问题）
+  private async saveUILog(event: Record<string, unknown>): Promise<void> {
+    if (!this.ipcRenderer) return;
+
+    try {
+      await this.ipcRenderer.invoke('save-ui-log', event);
+    } catch (e) {
+      // 静默失败，避免干扰游戏流程
     }
   }
 
