@@ -1492,6 +1492,18 @@ export class GameEngine {
         if (targets.length === 0) return false;
         const duelTarget = targets[0];
         if (duelTarget.isDead) return false;
+
+        // 通知前端显示决斗牌，并触发使用者→目标的连线动画
+        this.actionListeners.forEach(listener => listener({
+          action: GameAction.PLAY_CARD,
+          playerId: player.id,
+          cardId: card.id,
+          cardName: card.name,
+          targetIds: [duelTarget.id],
+          logMessage: `${player.character.name} 对 ${duelTarget.character.name} 使用了【决斗】`,
+          isEffectResult: true,
+        }));
+
         // 启动决斗流程，目标先出杀
         this.startDuel(player, duelTarget);
         return true;

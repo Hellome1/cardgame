@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Player, Identity, SpellCardName, GamePhase } from '../../types/game';
 import './PlayerAvatar.css';
 
@@ -29,6 +29,9 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   setRef,
   gamePhase,
 }) => {
+  // 双击武将牌查看技能详情
+  const [showSkillDetail, setShowSkillDetail] = useState(false);
+
   const getIdentityText = (identity: Identity) => {
     switch (identity) {
       case Identity.LORD:
@@ -105,6 +108,8 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
         ref={setRef}
         className={`player-avatar${isCurrentTurn ? ' current-turn' : ''}${isSelected ? ' selected' : ''}${player.isDead ? ' dead' : ''}${isHuman ? ' human' : ''}${isSelectable ? ' selectable' : ''}${isUnselectable ? ' unselectable' : ''}`}
         onClick={onClick}
+        onDoubleClick={() => setShowSkillDetail(true)}
+        title="双击查看武将技能"
       >
         {/* 判定区 - 上方小图标 */}
         <div className="delayed-spells-area">
@@ -144,16 +149,6 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           <div className={`avatar-image ${isLord ? 'lord-avatar' : ''}`}>
             {player.character.name[0]}
           </div>
-          {/* 武将技能（hover 显示描述） */}
-          {player.character.skills.length > 0 && (
-            <div className="player-skills">
-              {player.character.skills.map(skill => (
-                <span key={skill.id} className="player-skill-tag" title={`${skill.name}：${skill.description}`}>
-                  {skill.name}
-                </span>
-              ))}
-            </div>
-          )}
           <div className="player-cards">手牌: {player.handCards.length}</div>
         </div>
 
@@ -178,7 +173,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
                 <span className="equipment-suit">{player.equipment.weapon.suit}{player.equipment.weapon.number}</span>
               </div>
             ) : (
-              <div className="equipment-item equipment-placeholder" />
+              <div className="equipment-item equipment-placeholder">武器</div>
             )}
           </div>
           <div className="equipment-slot">
@@ -189,31 +184,69 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
                 <span className="equipment-suit">{player.equipment.armor.suit}{player.equipment.armor.number}</span>
               </div>
             ) : (
-              <div className="equipment-item equipment-placeholder" />
+              <div className="equipment-item equipment-placeholder">防具</div>
             )}
           </div>
           <div className="equipment-slot horses-slot">
             {player.equipment.horsePlus ? (
-              <div className="equipment-item horse horse-plus" title={player.equipment.horsePlus.description}>
+              <div className="equipment-item horse" title={player.equipment.horsePlus.description}>
                 <span className="equipment-icon">🐴</span>
                 <span className="equipment-name">+1马</span>
                 <span className="equipment-suit">{player.equipment.horsePlus.suit}{player.equipment.horsePlus.number}</span>
               </div>
             ) : (
-              <div className="equipment-item equipment-placeholder" />
+              <div className="equipment-item equipment-placeholder">+1马</div>
             )}
             {player.equipment.horseMinus ? (
-              <div className="equipment-item horse horse-minus" title={player.equipment.horseMinus.description}>
+              <div className="equipment-item horse" title={player.equipment.horseMinus.description}>
                 <span className="equipment-icon">🐴</span>
                 <span className="equipment-name">-1马</span>
                 <span className="equipment-suit">{player.equipment.horseMinus.suit}{player.equipment.horseMinus.number}</span>
               </div>
             ) : (
-              <div className="equipment-item equipment-placeholder" />
+              <div className="equipment-item equipment-placeholder">-1马</div>
             )}
           </div>
         </div>
       </div>
+
+      {/* 技能详情弹窗 - 双击武将牌显示 */}
+      {showSkillDetail && (
+        <div
+          className="skill-detail-modal-overlay"
+          data-ui="player.skills"
+          onClick={(e) => {
+            e.stopPropagation();
+            setShowSkillDetail(false);
+          }}
+        >
+          <div className="skill-detail-modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="skill-detail-header">
+              <h3 className="skill-detail-character-name">{player.character.name}</h3>
+              <button className="skill-detail-close-btn" onClick={() => setShowSkillDetail(false)}>
+                ×
+              </button>
+            </div>
+            <div className="skill-detail-body">
+              <div className="skill-detail-section">
+                <div className="skill-detail-section-title">武将技能</div>
+                {player.character.skills.length > 0 ? (
+                  <div className="skill-detail-list">
+                    {player.character.skills.map(skill => (
+                      <div key={skill.id} className="skill-detail-item">
+                        <div className="skill-detail-name">{skill.name}</div>
+                        <div className="skill-detail-description">{skill.description}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="skill-detail-empty">该武将没有技能</div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

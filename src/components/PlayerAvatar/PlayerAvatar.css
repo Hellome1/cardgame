@@ -357,35 +357,41 @@
 .player-equipment {
   position: absolute;
   bottom: 4px;
-  left: 56px;
+  left: 4px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  width: 80px;
+  gap: 1px;
+  width: 118px;
+  padding: 2px;
+  box-sizing: border-box;
+  border: 1px dashed rgba(255, 255, 255, 0.35);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.25);
   z-index: 2;
 }
 
 /* 装备项样式 */
 .equipment-item {
-  font-size: 8px;
-  padding: 1px 3px;
+  font-size: 7px;
+  padding: 0 2px;
   background: rgba(255, 255, 255, 0.15);
   border-radius: 3px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: default;
-  height: 18px;
-  line-height: 16px;
+  height: 15px;
+  line-height: 13px;
+  box-sizing: border-box;
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 1px;
 }
 
 .equipment-icon {
-  font-size: 10px;
+  font-size: 8px;
   flex-shrink: 0;
 }
 
@@ -400,7 +406,7 @@
 }
 
 .equipment-suit {
-  font-size: 7px;
+  font-size: 6px;
   opacity: 0.9;
   flex-shrink: 0;
 }
@@ -409,45 +415,29 @@
   display: flex;
   flex-direction: row;
   gap: 2px;
+  width: 100%;
 }
 
-/* 马匹槽位 - 允许覆盖 */
+/* 槽位内装备占满整行（武器/防具各占一行） */
+.equipment-slot .equipment-item {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 马匹槽位 - 一行两格：+1马 / -1马 */
 .horses-slot {
   display: flex;
   flex-direction: row;
-  position: relative;
-  height: 18px;
+  gap: 2px;
+  height: 15px;
 }
 
-.horses-slot .equipment-item {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-}
-
-/* +1马（防御马）在底层 */
-.horses-slot .horse-plus {
-  z-index: 1;
-}
-
-/* -1马（进攻马）在上层，覆盖+1马 */
-.horses-slot .horse-minus {
-  z-index: 2;
-  width: 70%;
-  right: 0;
-  left: auto;
-  border-radius: 3px 0 0 3px;
-}
-
-.horses-slot .equipment-placeholder {
-  position: static;
-  width: 100%;
-}
-
+/* 空装备位：虚线框 + 槽位名，标出装备区 */
 .equipment-placeholder {
-  background: transparent;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px dashed rgba(255, 255, 255, 0.3);
+  color: rgba(255, 255, 255, 0.5);
+  letter-spacing: 1px;
 }
 
 .equipment-item.weapon {

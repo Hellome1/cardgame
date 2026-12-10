@@ -462,10 +462,12 @@ export const GameBoard: React.FC = () => {
       }
 
       // 显示出牌信息（包括有目标和无目标的牌，以及决斗响应）
-      // 决斗时打出的杀也需要显示
-      const isDuelResponse = action.isResponse && action.logMessage?.includes('决斗');
+      // 决斗响应打出的杀日志文案不含"决斗"字样，这里用 pendingResponse 结构判断
+      const gameStateForDisplay = useGameStore.getState().gameState;
+      const isDuelResponse = action.isResponse &&
+        gameStateForDisplay?.pendingResponse?.request.responseType === ResponseType.DUEL;
       if (action.action === 'play_card' && action.cardName && (!action.isResponse || isDuelResponse)) {
-        const gameState = useGameStore.getState().gameState;
+        const gameState = gameStateForDisplay;
         if (gameState) {
           const player = gameState.players.find(p => p.id === action.playerId);
           const target = action.targetIds?.length > 0
