@@ -42,6 +42,9 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
 }) => {
   // 双击武将牌查看技能详情
   const [showSkillDetail, setShowSkillDetail] = useState(false);
+  // 其他玩家身份默认隐藏，点击印玺查看/收起；主公身份始终明置
+  const [identityRevealed, setIdentityRevealed] = useState(false);
+  const identityVisible = player.identity === Identity.LORD || isHuman || identityRevealed;
 
   const getIdentityText = (identity: Identity) => {
     switch (identity) {
@@ -231,21 +234,20 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           <span className="player-hand-value">{player.handCards.length}</span>
         </div>
 
-        {/* 四角鎏金角花 */}
-        <div className="card-corner-ornaments" aria-hidden="true">
-          <span className="frame-corner tl" />
-          <span className="frame-corner tr" />
-          <span className="frame-corner bl" />
-          <span className="frame-corner br" />
-        </div>
-
-        {/* 右上角 - 身份印玺（主公/忠臣/反贼/内奸） */}
+        {/* 右上角 - 身份印玺（主公/忠臣/反贼/内奸）；主公始终明置，其他玩家默认隐藏，点击查看 */}
         {showIdentity && (
           <div
-            className={`player-identity-badge ${getIdentityClass(player.identity)}`}
-            title={getIdentityText(player.identity)}
+            className={`player-identity-badge ${getIdentityClass(player.identity)}${identityVisible ? '' : ' hidden'}`}
+            data-ui={`player.identity:${player.id}`}
+            title={identityVisible ? getIdentityText(player.identity) : '点击查看身份'}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!isHuman && player.identity !== Identity.LORD) setIdentityRevealed(v => !v);
+            }}
           >
-            <span className="player-identity-char">{getIdentityChar(player.identity)}</span>
+            <span className="player-identity-char">
+              {identityVisible ? getIdentityChar(player.identity) : '?'}
+            </span>
           </div>
         )}
 

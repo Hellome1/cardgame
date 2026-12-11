@@ -208,6 +208,8 @@ export const GameBoard: React.FC = () => {
     maxTime,
     isTimerRunning,
     isPaused,
+    isTrusteeship,
+    cancelTrusteeship,
     initGame,
     startGame,
     selectCard,
@@ -378,6 +380,12 @@ export const GameBoard: React.FC = () => {
   useEffect(() => {
     if (!isGameStarted || !gameState) return;
 
+    // 暂停期间不启动任何计时器，避免暂停后仍发生超时结算
+    if (isPaused) {
+      stopTimer();
+      return;
+    }
+
     const currentPlayer = gameState.players[gameState.currentPlayerIndex];
     const isHumanTurn = !currentPlayer.isAI;
     const isResponsePhase = gameState.phase === GamePhase.RESPONSE;
@@ -428,7 +436,9 @@ export const GameBoard: React.FC = () => {
   }, [gameState?.phase, gameState?.currentPlayerIndex, gameState?.pendingResponse,
       gameState?.pendingResponse?.request.targetPlayerId, gameState?.pendingResponse?.request.nullifyCount,
       gameState?.pendingResponse?.request.nullifyRound,
-      gameState?.dyingState, isGameStarted]);
+      gameState?.dyingState, isGameStarted, isPaused,
+      gameState?.players[0]?.isAI,
+      gameState ? gameState.players[gameState.currentPlayerIndex]?.isAI : undefined]);
 
   // 濒死阶段计时器超时处理
   useEffect(() => {
@@ -929,7 +939,7 @@ export const GameBoard: React.FC = () => {
 
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
   const humanPlayer = gameState.players[0];
-  const isHumanTurn = currentPlayer.id === humanPlayer.id;
+  const isHumanTurn = currentPlayer.id === humanPlayer.id && !isTrusteeship;
   const opponents = gameState.players.filter((_, index) => index !== 0);
 
   // 无懈可击响应：轮到人类玩家被询问时提示（支持反无懈连锁）
@@ -2027,7 +2037,7 @@ export const GameBoard: React.FC = () => {
             <div className="player-avatar-section">
               <PlayerAvatar
                 player={humanPlayer}
-                isCurrentTurn={isHumanTurn || (gameState.phase === GamePhase.RESPONSE &&
+                isCurrentTurn={currentPlayer.id === humanPlayer.id || (gameState.phase === GamePhase.RESPONSE &&
                   (gameState.pendingResponse?.request.responseType === ResponseType.NULLIFY
                     ? gameState.pendingResponse?.request.nullifyTargetId === humanPlayer.id
                     : gameState.pendingResponse?.request.targetPlayerId === humanPlayer.id))}
@@ -2042,6 +2052,18 @@ export const GameBoard: React.FC = () => {
                 gamePhase={gameState.phase}
                 responseTimer={sharedResponseTimer}
               />
+
+              {/* 托管状态：由 AI 接管，点击可取消 */}
+              {isTrusteeship && (
+                <button
+                  className="trusteeship-btn"
+                  data-ui="action.cancel-trusteeship"
+                  onClick={() => cancelTrusteeship()}
+                  title="当前由 AI 托管出牌，点击取消托管"
+                >
+                  AI 托管中 · 取消
+                </button>
+              )}
 
               {/* 技能按钮：贴在武将牌外侧左下角，始终显示，不可用时置灰 */}
               {hasKurou && (

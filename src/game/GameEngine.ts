@@ -28,6 +28,11 @@ export class GameEngine {
   private characterManager: CharacterManager;
   private actionListeners: ((action: ActionRequest) => void)[] = [];
   private aiPlayer: AIPlayer;
+  // 托管接管时的 AI 出牌时间上限（毫秒）与截止时间戳
+  private aiPlayBudgetMs: number | null = null;
+  private aiPlayDeadline: number | null = null;
+  // AI 出牌循环是否正在执行（防止暂停恢复/重复调用时并行启动多个循环）
+  private aiPlayInFlight = false;
   private static instanceCount = 0;
   private static cardIdCounter = 0;
   private isPaused: boolean = false; // 游戏暂停状态
@@ -263,22 +268,28 @@ export class GameEngine {
   }
 
   private assignIdentities(count: number): Identity[] {
-    const identities: Identity[] = [];
+    // 每场游戏必须有且只有一名主公
+    const identities: Identity[] = [Identity.LORD];
 
-    // 主公
-    identities.push(Identity.LORD);
-
-    // 根据人数分配其他身份
-    if (count === 4) {
-      identities.push(Identity.LOYALIST, Identity.REBEL, Identity.TRAITOR);
+    // 根据人数分配其他身份（总数必须与玩家人数一致，否则主公可能被挤掉）
+    if (count === 2) {
+      identities.push(Identity.REBEL);
+    } else if (count === 3) {
+      identities.push(Identity.LOYALIST, Identity.REBEL);
     } else if (count === 5) {
       identities.push(Identity.LOYALIST, Identity.REBEL, Identity.REBEL, Identity.TRAITOR);
+    } else if (count >= 6) {
+      // 6人及以上：1 主公 + 1 忠臣 + 1 内奸 + 其余反贼
+      identities.push(Identity.LOYALIST, Identity.TRAITOR);
+      for (let i = 0; i < count - 3; i++) {
+        identities.push(Identity.REBEL);
+      }
     } else {
       // 默认4人配置
       identities.push(Identity.LOYALIST, Identity.REBEL, Identity.TRAITOR);
     }
 
-    // 打乱身份
+    // 打乱身份（主公的位置也随机）
     return identities.sort(() => Math.random() - 0.5);
   }
 
@@ -290,6 +301,36 @@ export class GameEngine {
   // 获取当前玩家
   getCurrentPlayer(): Player {
     return this.state.players[this.state.currentPlayerIndex];
+  }
+
+  // 开启/关闭托管：交由 AI 接管该玩家的操作
+  // playBudgetMs：本次 AI 出牌的时间上限（超时后直接进入弃牌阶段）
+  setTrusteeship(playerId: string, enabled: boolean, playBudgetMs?: number): void {
+    const player = this.state.players.find(p => p.id === playerId);
+    if (!player || player.isDead) return;
+    player.isAI = enabled;
+    if (!enabled) {
+      this.aiPlayBudgetMs = null;
+      this.aiPlayDeadline = null;
+      return;
+    }
+    this.aiPlayBudgetMs = playBudgetMs && playBudgetMs > 0 ? playBudgetMs : null;
+    this.aiPlayDeadline = null;
+    // 开启托管时，若正处于该玩家的操作阶段，立即由 AI 接管
+    if (this.state.phase !== GamePhase.GAME_OVER &&
+        this.getCurrentPlayer().id === playerId) {
+      this.processTurn();
+    }
+  }
+
+  // 开始计算 AI 出牌时间（在 AI 真正开始出牌前调用）
+  startAIPlayBudget(): void {
+    this.aiPlayDeadline = this.aiPlayBudgetMs !== null ? Date.now() + this.aiPlayBudgetMs : null;
+  }
+
+  // AI 出牌时间是否已用完（托管接管时使用）
+  isAIPlayTimeUp(): boolean {
+    return this.aiPlayDeadline !== null && Date.now() >= this.aiPlayDeadline;
   }
 
   // 获取从当前玩家开始的玩家顺序（用于五谷丰登等牌）
@@ -384,6 +425,12 @@ export class GameEngine {
     // 记录所有玩家发牌完成后的最终牌堆状态
     logDeckState('所有玩家初始手牌发放完成-最终牌堆', deck);
 
+    // 每场游戏必须有主公：调试配置未指定主公时，默认第一个玩家为主公
+    if (!players.some(p => p.identity === Identity.LORD)) {
+      console.warn('调试配置中没有主公，自动将第一个玩家设为主公');
+      players[0].identity = Identity.LORD;
+    }
+
     // 找到主公的索引
     const lordIndex = players.findIndex(p => p.identity === Identity.LORD);
     const startingPlayerIndex = lordIndex >= 0 ? lordIndex : 0;
@@ -473,15 +520,25 @@ export class GameEngine {
       case GamePhase.PLAY:
         // 如果是AI玩家，自动执行
         if (currentPlayer.isAI) {
+          // 已有 AI 出牌循环在运行时不再启动第二个（例如暂停后恢复会再次进入这里）
+          if (this.aiPlayInFlight) {
+            console.log(`AI ${currentPlayer.character.name} 的出牌循环已在进行，忽略重复启动`);
+            break;
+          }
+          this.aiPlayInFlight = true;
           this.handleAIPlay(currentPlayer).then(() => {
+            this.aiPlayInFlight = false;
             // AI执行完后，根据当前阶段决定下一步
             if (this.state.phase === GamePhase.GAME_OVER) {
               // 游戏已结束，停止游戏流程
               console.log('AI出牌后游戏结束，停止游戏流程');
               return;
             } else if (this.state.phase === GamePhase.PLAY) {
-              // 正常结束出牌阶段，进入弃牌阶段
-              this.state.phase = GamePhase.DISCARD;
+              if (this.getCurrentPlayer().id === currentPlayer.id) {
+                // 正常结束出牌阶段，进入弃牌阶段
+                this.state.phase = GamePhase.DISCARD;
+              }
+              // 注意：若回合已切换到其他玩家，这里不再改写阶段，直接继续新回合流程
               this.processTurn();
             } else if (this.state.phase === GamePhase.RESPONSE) {
               // AI使用杀后进入响应阶段，需要等待响应完成
@@ -720,7 +777,7 @@ export class GameEngine {
       // 没有AI打出无懈可击，执行判定
       console.log(`没有AI使用无懈可击，【${spellName}】判定进行`);
       judgeEffect();
-    }, 800);
+    }, GAME_CONFIG.AI.RESPONSE_DELAY);
   }
 
   // 判断是否应对延时锦囊牌使用无懈可击
@@ -1020,7 +1077,14 @@ export class GameEngine {
   // 处理AI出牌
   private async handleAIPlay(player: Player): Promise<void> {
     console.log(`开始执行 AI ${player.character.name} 的回合`);
-    await this.aiPlayer.playTurn(player);
+    try {
+      await this.aiPlayer.playTurn(player);
+    } finally {
+      // 本次出牌结束后清除时间上限，后续回合不再受限
+      this.aiPlayBudgetMs = null;
+      this.aiPlayDeadline = null;
+      this.aiPlayInFlight = false;
+    }
     console.log(`AI ${player.character.name} 的回合执行完成`);
   }
 
@@ -3315,7 +3379,7 @@ export class GameEngine {
         if (nextTarget.isAI) {
           setTimeout(() => {
             this.processAIResponse(nextTarget);
-          }, 800);
+          }, GAME_CONFIG.AI.RESPONSE_DELAY);
         } else if (pendingResponse.request.responseType === ResponseType.DODGE &&
                    EquipmentManager.canTriggerBaGua(nextTarget)) {
           // 人类玩家装备八卦阵，触发判定
@@ -3378,7 +3442,9 @@ export class GameEngine {
     if (pendingResponse.request.responseCardName === BasicCardName.DODGE &&
         EquipmentManager.canTriggerBaGua(targetPlayer)) {
       console.log(`AI ${targetPlayer.character.name} 装备【八卦阵】，触发判定`);
-      this.triggerBaGuaJudgment(targetPlayer);
+      setTimeout(() => {
+        this.triggerBaGuaJudgment(targetPlayer);
+      }, GAME_CONFIG.AI.RESPONSE_DELAY);
       return;
     }
 
@@ -3621,7 +3687,7 @@ export class GameEngine {
       if (otherPlayer.isAI) {
         setTimeout(() => {
           this.processDuelResponse(otherPlayer);
-        }, 800);
+        }, GAME_CONFIG.AI.RESPONSE_DELAY);
       }
 
       return true;

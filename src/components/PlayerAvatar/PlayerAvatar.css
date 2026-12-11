@@ -23,21 +23,8 @@
   overflow: visible;
   box-shadow:
     0 0 0 1px #9a7f45,
-    inset 0 0 0 1px rgba(255, 226, 150, 0.35),
     inset 0 0 24px rgba(0, 0, 0, 0.6),
     0 4px 14px rgba(0, 0, 0, 0.7);
-}
-
-/* 内层鎏金描边，参考手游武将牌的边框质感 */
-.player-avatar::before {
-  content: '';
-  position: absolute;
-  inset: 4px;
-  border: 1px solid rgba(240, 205, 120, 0.55);
-  border-radius: 7px;
-  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.5);
-  pointer-events: none;
-  z-index: 1;
 }
 
 /* 势力配色 - 武将牌底色 */
@@ -46,11 +33,11 @@
 }
 
 .player-avatar.kingdom-shu {
-  background: linear-gradient(160deg, #2f5c42 0%, #1b3327 65%, #0d1712 100%);
+  background: linear-gradient(160deg, #6b3232 0%, #3a1d1d 65%, #170c0c 100%);
 }
 
 .player-avatar.kingdom-wu {
-  background: linear-gradient(160deg, #6b3232 0%, #3a1d1d 65%, #170c0c 100%);
+  background: linear-gradient(160deg, #2f5c42 0%, #1b3327 65%, #0d1712 100%);
 }
 
 .player-avatar.kingdom-qun {
@@ -171,23 +158,40 @@
 }
 
 /* 左上角 - 武将名称（纵向排列） */
-/* 左侧栏：势力旗牌（势力+武将名）+ 血量宝石 */
+/* 左侧栏：独占一列，从顶部贯通到底部，内含势力旗牌（势力+武将名）与血量宝石 */
 .player-left-column {
   position: absolute;
-  top: 3px;
-  left: 1px;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 34px;
+  padding-top: 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
+  gap: 4px;
   z-index: 4;
   pointer-events: none;
+  background: linear-gradient(90deg, rgba(6, 8, 12, 0.92) 0%, rgba(6, 8, 12, 0.78) 55%, rgba(6, 8, 12, 0.2) 88%, rgba(6, 8, 12, 0) 100%);
+  border-radius: 6px 0 0 6px;
+}
+
+/* 左栏右侧鎏金分隔线 */
+.player-left-column::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  right: 0;
+  width: 1px;
+  background: linear-gradient(180deg, rgba(240, 205, 120, 0) 0%, rgba(240, 205, 120, 0.55) 12%, rgba(240, 205, 120, 0.55) 88%, rgba(240, 205, 120, 0) 100%);
 }
 
 /* 势力旗牌：seedream 生成的鎏金旗牌底图，文字叠加其上 */
 .player-faction-plate {
-  width: 38px;
-  height: 102px;
-  padding: 24px 0 10px;
+  width: 34px;
+  height: 96px;
+  padding: 21px 0 8px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -212,7 +216,7 @@
   font-family: "KaiTi", "STKaiti", "Kaiti SC", "SimSun", serif;
   writing-mode: vertical-rl;
   text-orientation: upright;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: bold;
   letter-spacing: 1px;
   line-height: 1.05;
@@ -257,48 +261,6 @@
   margin-top: 1px;
 }
 
-/* 四角鎏金角花（seedream 生成，镜像复用到四个角） */
-.card-corner-ornaments {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 3;
-}
-
-.card-corner-ornaments .frame-corner {
-  position: absolute;
-  width: 46px;
-  height: 46px;
-  background-image: url('/ui/card/corner_ornament.png');
-  background-size: 100% 100%;
-  background-repeat: no-repeat;
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.65));
-  opacity: 0.95;
-}
-
-.card-corner-ornaments .frame-corner.tl {
-  top: -3px;
-  left: -3px;
-}
-
-.card-corner-ornaments .frame-corner.tr {
-  top: -3px;
-  right: -3px;
-  transform: scaleX(-1);
-}
-
-.card-corner-ornaments .frame-corner.bl {
-  bottom: -3px;
-  left: -3px;
-  transform: scaleY(-1);
-}
-
-.card-corner-ornaments .frame-corner.br {
-  bottom: -3px;
-  right: -3px;
-  transform: scale(-1, -1);
-}
-
 .lord-badge {
   font-size: 10px;
   color: #ffd700;
@@ -308,13 +270,13 @@
   margin-top: 2px;
 }
 
-/* 右上角身份印玺（主公/忠臣/反贼/内奸） */
+/* 右上角身份印玺（主公/忠臣/反贼/内奸）- 圆心对准武将牌方框右上角顶点，可点击查看 */
 .player-identity-badge {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 30px;
-  height: 30px;
+  top: -18px;
+  right: -18px;
+  width: 40px;
+  height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -322,17 +284,28 @@
   background-size: 100% 100%;
   background-repeat: no-repeat;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.7));
-  z-index: 5;
-  pointer-events: none;
+  z-index: 6;
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+}
+
+.player-identity-badge:hover {
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.8)) brightness(1.15);
 }
 
 .player-identity-char {
   font-family: "KaiTi", "STKaiti", "Kaiti SC", "SimSun", serif;
-  font-size: 15px;
+  font-size: 20px;
   font-weight: bold;
   line-height: 1;
   color: inherit;
   text-shadow: 0 0 4px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 0.95);
+}
+
+/* 身份隐藏时统一用象牙色问号，不泄露身份颜色 */
+.player-identity-badge.hidden .player-identity-char {
+  color: rgba(255, 240, 205, 0.88);
 }
 
 /* 武将皮肤作为整张武将牌的背景 */
@@ -368,7 +341,7 @@
   inset: 0;
   border-radius: 8px;
   background:
-    linear-gradient(to right, rgba(0, 0, 0, 0.4) 0%, rgba(0, 0, 0, 0) 22%, rgba(0, 0, 0, 0) 78%, rgba(0, 0, 0, 0.45) 100%),
+    linear-gradient(to right, rgba(0, 0, 0, 0.12) 0%, rgba(0, 0, 0, 0) 20%, rgba(0, 0, 0, 0) 78%, rgba(0, 0, 0, 0.45) 100%),
     linear-gradient(to top, rgba(0, 0, 0, 0.58) 0%, rgba(0, 0, 0, 0) 50%);
   z-index: 1;
   pointer-events: none;
@@ -564,11 +537,11 @@
 .player-equipment {
   position: absolute;
   bottom: 4px;
-  left: 40px;
+  left: 38px;
   display: flex;
   flex-direction: column;
   gap: 1px;
-  width: 114px;
+  width: 113px;
   padding: 2px;
   box-sizing: border-box;
   border: none;

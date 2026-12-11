@@ -154,6 +154,9 @@ export class AIPlayer {
     // 等待一段时间模拟思考（增加延迟）
     await this.delay(GAME_CONFIG.AI.THINK_DELAY);
 
+    // 开始计算出牌时间（托管接管时有时间上限）
+    this.engine.startAIPlayBudget();
+
     // 出牌阶段
     await this.playCards(player);
 
@@ -179,6 +182,12 @@ export class AIPlayer {
         continue;
       }
 
+      // 托管接管时的出牌时间已用完，结束出牌阶段
+      if (this.engine.isAIPlayTimeUp()) {
+        console.log(`AI ${player.character.name} 出牌时间已用完，结束出牌阶段`);
+        break;
+      }
+
       // 每次循环重新获取最新状态
       const gameState = this.engine.getState();
 
@@ -191,6 +200,12 @@ export class AIPlayer {
       const currentPlayer = gameState.players.find(p => p.id === player.id);
 
       if (!currentPlayer || currentPlayer.isDead) break;
+
+      // 托管被取消（玩家恢复手动操作）时立即停止 AI 出牌，避免 AI 与玩家同时出牌
+      if (!currentPlayer.isAI) {
+        console.log(`${currentPlayer.character.name} 已取消托管，停止 AI 出牌`);
+        break;
+      }
 
       // 检查是否仍然是当前玩家的回合
       const currentTurnPlayer = gameState.players[gameState.currentPlayerIndex];
@@ -216,6 +231,12 @@ export class AIPlayer {
           const checkTurnPlayer = checkState.players[checkState.currentPlayerIndex];
           if (checkTurnPlayer.id !== player.id) {
             console.log(`AI ${currentPlayer.character.name} 检测到回合已切换，停止等待响应`);
+            return;
+          }
+          // 托管被取消时停止等待，交由玩家自行响应
+          const checkPlayer = checkState.players.find(p => p.id === player.id);
+          if (!checkPlayer || !checkPlayer.isAI) {
+            console.log(`${player.character.name} 已取消托管，停止等待响应`);
             return;
           }
           // 检查游戏是否已结束

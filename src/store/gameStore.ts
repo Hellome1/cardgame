@@ -46,6 +46,9 @@ interface GameStore {
   // 暂停状态
   isPaused: boolean;  // 游戏是否暂停
 
+  // 托管状态
+  isTrusteeship: boolean;         // 人类玩家是否处于托管（由 AI 接管）
+
   // 动作
   initGame: (playerCount?: number, force?: boolean) => void;
   resetGame: (playerCount?: number) => void;
@@ -65,6 +68,8 @@ interface GameStore {
   startTimer: (seconds: number) => void;  // 开始计时
   stopTimer: () => void;  // 停止计时
   handleTimeout: () => void;  // 处理超时
+  enterTrusteeship: (playSeconds?: number) => void;  // 超时后进入托管，可选 AI 出牌时间上限
+  cancelTrusteeship: () => void;  // 取消托管
   pauseGame: () => void;  // 暂停游戏
   resumeGame: () => void;  // 恢复游戏
   handleDyingResponse: (cardType: 'peach' | 'wine') => boolean;  // 处理濒死阶段响应
@@ -84,6 +89,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   maxTime: 0,
   isTimerRunning: false,
   isPaused: false,
+  isTrusteeship: false,
 
   initGame: (playerCount = 4, force = false) => {
     // 防止重复初始化（除非强制重新初始化）
@@ -235,6 +241,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         gameState,
         logs: [`游戏开始！${currentPlayer.character.name} 的回合`, ...logs].slice(0, 50),
         attackCountThisTurn: 0,
+        isTrusteeship: false,
       });
     }
   },
@@ -734,7 +741,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     // 根据当前阶段处理超时
     switch (gameState.phase) {
       case 'play':
-        // 出牌阶段超时，自动结束回合
+        // 人类玩家超时：立即进入托管，并给 AI 3 秒出牌时间（不直接进入弃牌阶段）
+        if (!currentPlayer.isAI) {
+          console.log('出牌阶段超时，进入托管，AI 获得 3 秒出牌时间');
+          get().enterTrusteeship(3);
+          return;
+        }
+        // AI 兜底：自动结束回合
         console.log('出牌阶段超时，自动结束回合');
         get().endTurn();
         break;
@@ -815,6 +828,50 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     set({ isTimerRunning: false });
+  },
+
+  // 超时进入托管：交由 AI 接管人类玩家的操作
+  // playSeconds：AI 接管后的出牌时间上限（到点后直接进入弃牌阶段）
+  enterTrusteeship: (playSeconds?: number) => {
+    const { engine, gameState } = get();
+    if (!engine || !gameState) return;
+    const humanPlayer = gameState.players[0];
+    if (!humanPlayer || humanPlayer.isDead) return;
+
+    engine.setTrusteeship(humanPlayer.id, true, playSeconds ? playSeconds * 1000 : undefined);
+    get().stopTimer();
+    set({
+      gameState: engine.getState(),
+      isTrusteeship: true,
+      selectedCardId: null,
+      selectedTargetIds: [],
+      logs: [
+        playSeconds
+          ? `已超时，进入托管状态，AI 将在 ${playSeconds} 秒内接管出牌`
+          : '已超时，进入托管状态，由 AI 接管出牌',
+        ...get().logs,
+      ].slice(0, 50),
+    });
+  },
+
+  // 取消托管：恢复手动操作
+  cancelTrusteeship: () => {
+    const { engine, gameState } = get();
+    if (!engine || !gameState) return;
+    const humanPlayer = gameState.players[0];
+    if (!humanPlayer) return;
+
+    engine.setTrusteeship(humanPlayer.id, false);
+    const nextState = engine.getState();
+    set({ gameState: nextState, isTrusteeship: false });
+
+    // 若正处于自己的出牌/弃牌阶段，恢复计时器
+    const currentPlayer = nextState.players[nextState.currentPlayerIndex];
+    if (currentPlayer.id === humanPlayer.id &&
+        (nextState.phase === 'play' || nextState.phase === 'discard')) {
+      get().startTimer(15);
+    }
+    get().addLog('已取消托管，恢复手动操作');
   },
 
   // 刷新计时器（出牌后重置时间）

@@ -198,6 +198,29 @@
   z-index: 110;
 }
 
+/* 托管状态按钮：贴在武将牌外侧左上角 */
+.trusteeship-btn {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  z-index: 110;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-family: "KaiTi", "STKaiti", "Kaiti SC", "SimSun", serif;
+  color: #ffd24a;
+  background: rgba(48, 32, 4, 0.9);
+  border: 1px solid rgba(255, 196, 64, 0.75);
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.trusteeship-btn:hover {
+  background: rgba(78, 52, 6, 0.95);
+  border-color: #ffd24a;
+}
+
 /* 苦肉不可用时置灰，但仍保留在界面上 */
 .player-skill-btn:disabled {
   background: linear-gradient(135deg, #6b7280 0%, #4b5563 100%);
