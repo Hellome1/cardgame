@@ -6,7 +6,15 @@ interface ResourcePreviewProps {
 }
 
 // 三国杀手游风格铁索连环：保留两种大小环交替样式（seedream 生成 + 抠白）
-const CHAIN_VARIANTS = [
+interface ChainVariant {
+  src: string;
+  name: string;
+  desc: string;
+  height?: number;
+}
+
+const CHAIN_VARIANTS: ChainVariant[] = [
+  { src: '/chains/variants/chain_spell.png', name: '锦囊同风 · 黑铁重链', desc: '原画同材质 · 横绑武将牌效果', height: 30 },
   { src: '/chains/variants/chain_01.png', name: '01 · 标准古铜', desc: '大小环交替 · 12 环' },
   { src: '/chains/variants/chain_07.png', name: '07 · 暗铜尘锈', desc: '大小环交替 · 暗沉战场感' },
 ];
@@ -63,6 +71,18 @@ export const ResourcePreview: React.FC<ResourcePreviewProps> = ({ onClose }) => 
             </div>
           ) : (
             <div className="chain-variant-gallery" data-ui="resource.chain.gallery">
+              <figure className="spell-art-item">
+                <img
+                  src="/chains/raw_spell_card.jpg"
+                  alt="铁索连环锦囊卡原画（三国杀手游风格）"
+                />
+                <figcaption>
+                  <span className="card-skin-name">铁索连环 · 锦囊卡原画</span>
+                  <span className="card-skin-desc">
+                    参考三国杀手游：黑铁重链在雷暴江面连环战船，暗青冷光、水墨云层
+                  </span>
+                </figcaption>
+              </figure>
               <figure className="chain-variant-item">
                 <div className="chain-variant-scale">
                   <div className="player-avatar kingdom-shu chained" data-ui="resource.chain.applied">
@@ -85,7 +105,10 @@ export const ResourcePreview: React.FC<ResourcePreviewProps> = ({ onClose }) => 
                       <div className="chained-overlay">
                         <span
                           className="chain-image"
-                          style={{ backgroundImage: `url(${variant.src}?v=1)` }}
+                          style={{
+                            backgroundImage: `url(${variant.src}?v=1)`,
+                            ...(variant.height ? { height: variant.height } : {}),
+                          }}
                         />
                       </div>
                     </div>

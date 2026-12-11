@@ -86,13 +86,40 @@
   overflow: auto;
 }
 
-/* 铁索连环：10 种同风格变体，分别绑在刘备演示卡上对比 */
+/* 铁索连环：锦囊卡原画 + 同风格变体，分别绑在刘备演示卡上对比 */
 .chain-variant-gallery {
   flex: 1;
   display: flex;
   flex-wrap: wrap;
   gap: 22px 26px;
   align-content: flex-start;
+}
+
+/* 锦囊卡原画：竖版美术图，置顶通栏展示 */
+.spell-art-item {
+  margin: 0 0 6px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.22);
+}
+
+.spell-art-item img {
+  width: 210px;
+  flex-shrink: 0;
+  display: block;
+  border-radius: 10px;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65), 0 0 22px rgba(212, 175, 55, 0.16);
+}
+
+.spell-art-item figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 360px;
 }
 
 .chain-variant-item {
