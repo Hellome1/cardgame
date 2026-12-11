@@ -911,26 +911,44 @@ export const GameBoard: React.FC = () => {
     }
 
     return (
-      <div className="start-screen">
-        <h1 className="start-title">三国卡牌</h1>
+      <div className="start-screen" data-ui="start.screen">
+        {/* 四角金属角饰 */}
+        <div className="start-frame" aria-hidden="true">
+          <span className="start-corner tl" />
+          <span className="start-corner tr" />
+          <span className="start-corner bl" />
+          <span className="start-corner br" />
+        </div>
+
+        <div className="start-hero">
+          <div className="start-title-eng">THREE KINGDOMS · CARD</div>
+          <h1 className="start-title">三国卡牌</h1>
+          <div className="start-title-rule"><span /></div>
+          <div className="start-title-sub">合纵连横 · 逐鹿天下</div>
+        </div>
+
         <div className="start-buttons">
-          <button className="start-btn" onClick={() => startGame(4)}>
+          <button className="start-btn" data-ui="start.play" onClick={() => startGame(4)}>
             开始游戏
           </button>
-          <button className="preview-btn" onClick={() => setShowUIPreview(true)}>
-            UI 预览
-          </button>
-          <button
-            className="preview-btn resource-btn"
-            data-ui="start.resourcePreview"
-            onClick={() => setShowResourcePreview(true)}
-          >
-            游戏资源预览
-          </button>
-          <button className="debug-btn" onClick={() => setShowDebugSetup(true)}>
-            调试模式
-          </button>
+          <div className="start-sub-buttons">
+            <button className="preview-btn" onClick={() => setShowUIPreview(true)}>
+              UI 预览
+            </button>
+            <button
+              className="preview-btn resource-btn"
+              data-ui="start.resourcePreview"
+              onClick={() => setShowResourcePreview(true)}
+            >
+              游戏资源预览
+            </button>
+            <button className="debug-btn" onClick={() => setShowDebugSetup(true)}>
+              调试模式
+            </button>
+          </div>
         </div>
+
+        <div className="start-footer">三国题材 · 卡牌对战</div>
       </div>
     );
   }

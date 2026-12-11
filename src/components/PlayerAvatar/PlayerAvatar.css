@@ -7,7 +7,8 @@
   max-height: 210px;
   padding: 0;
   background: linear-gradient(135deg, #4a4a4a 0%, #2c2c2c 100%);
-  border: 4px solid #3f3320;
+  /* 参考手游卡面：圆角 + 细金框 */
+  border: 3px solid #b39150;
   border-radius: 10px;
   color: white;
   text-align: center;
@@ -172,8 +173,9 @@
   gap: 4px;
   z-index: 4;
   pointer-events: none;
-  background: linear-gradient(90deg, rgba(6, 8, 12, 0.92) 0%, rgba(6, 8, 12, 0.78) 55%, rgba(6, 8, 12, 0.2) 88%, rgba(6, 8, 12, 0) 100%);
-  border-radius: 6px 0 0 6px;
+  /* 贯通整张卡的深色竖栏，右侧留一道极窄渐隐，避免压住立绘太多 */
+  background: linear-gradient(90deg, rgba(8, 11, 20, 0.96) 0%, rgba(8, 11, 20, 0.92) 72%, rgba(8, 11, 20, 0.45) 92%, rgba(8, 11, 20, 0) 100%);
+  border-radius: 7px 0 0 7px;
 }
 
 /* 左栏右侧鎏金分隔线 */
@@ -190,7 +192,7 @@
 /* 势力旗牌：seedream 生成的鎏金旗牌底图，文字叠加其上 */
 .player-faction-plate {
   width: 34px;
-  height: 96px;
+  height: 104px;
   padding: 21px 0 8px;
   box-sizing: border-box;
   display: flex;
@@ -231,6 +233,21 @@
   gap: 2px;
   margin-top: 4px;
   filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.7));
+}
+
+/* 宝石形血量：seedream 生成的绿宝石图标，损失后变暗 */
+.hp-gem {
+  display: block;
+  width: 12px;
+  height: 12px;
+  background-image: url('/ui/card/hp_gem.png');
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+
+.hp-gem.lost {
+  filter: grayscale(1) brightness(0.42);
+  opacity: 0.8;
 }
 
 /* 左下角手牌数金币徽章 */
@@ -353,35 +370,71 @@
   box-shadow: 0 0 10px rgba(255, 215, 0, 0.45);
 }
 
-/* 连环状态（铁索连环）：铁灰色静态描边 + 静态铁链图片 */
+/* 连环状态（铁索连环）：淡铁灰描边提示 */
 .player-avatar.chained {
-  border-color: #cfd8dc;
-  box-shadow: 0 0 14px rgba(176, 190, 197, 0.85);
+  border-color: #c8d2d6;
+  box-shadow: 0 0 14px rgba(176, 190, 197, 0.8);
 }
 
 .chained-overlay {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  /* 铁链要压在左侧姓名栏之上，避免被姓名/势力栏遮挡 */
+  z-index: 5;
   border-radius: 8px;
   overflow: visible;
   pointer-events: none;
 }
 
-/* 铁索连环图片：参考手游斜挂在武将牌上的金属铁链（图片由 ChainStyles 动态指定） */
+/* 铁索绕卡：卡后两端的折返段，只在卡边外露出一小截，制造“绕到牌背”的透视 */
+.chain-back {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.chain-back-stub {
+  position: absolute;
+  top: 96.8px;
+  width: 40px;
+  height: 20px;
+  background-image: url('/chains/chain_bound.png?v=1');
+  background-repeat: no-repeat;
+  background-size: 170px 20px;
+  filter: brightness(0.7) contrast(1.06) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.7));
+}
+
+/* 左端：链环向后折，靠近卡边的一段被卡牌挡住，只露出外面一小截 */
+.chain-back-stub.left {
+  left: -39px;
+  transform: translateY(-50%) perspective(110px) rotateY(-55deg);
+  transform-origin: right center;
+  background-position: left center;
+}
+
+.chain-back-stub.right {
+  right: -39px;
+  transform: translateY(-50%) perspective(110px) rotateY(55deg);
+  transform-origin: left center;
+  background-position: right center;
+}
+
+/* 铁索素材：一条古铜铁链紧勒在卡面，两端接到卡后折返段，卡高 46% 处横绑 */
 .chain-image {
   position: absolute;
-  left: -16px;
-  right: -16px;
-  top: 53%;
-  height: 84px;
-  transform: translateY(-50%) rotate(-9deg);
+  left: -5px;
+  right: -5px;
+  top: 46%;
+  height: 20px;
+  transform: translateY(-50%);
+  background-image: url('/chains/chain_bound.png?v=1');
   background-repeat: no-repeat;
   background-position: center;
   background-size: 100% 100%;
-  filter: brightness(1.08) contrast(1.12)
-    drop-shadow(0 5px 6px rgba(0, 0, 0, 0.75));
+  filter: contrast(1.05) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85));
 }
+
+
 
 /* 手牌数量 */
 /* 武将技能标签 */
@@ -404,21 +457,6 @@
   color: #e1bee7;
   cursor: help;
   white-space: nowrap;
-}
-
-/* 宝石形血量：seedream 生成的绿宝石图标，损失后变暗 */
-.hp-gem {
-  display: block;
-  width: 12px;
-  height: 12px;
-  background-image: url('/ui/card/hp_gem.png');
-  background-size: 100% 100%;
-  background-repeat: no-repeat;
-}
-
-.hp-gem.lost {
-  filter: grayscale(1) brightness(0.42);
-  opacity: 0.8;
 }
 
 /* 技能区 - 左下角，在武将牌外部 */
@@ -533,6 +571,30 @@
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7));
 }
 
+/* 右下角「将」字角标：红色小方块，不占整行 */
+.player-card-type {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  background: linear-gradient(180deg, #8d241b 0%, #5c130e 100%);
+  border: 1px solid rgba(240, 205, 120, 0.75);
+  border-radius: 3px;
+  font-family: "KaiTi", "STKaiti", "Kaiti SC", "SimSun", serif;
+  font-size: 12px;
+  font-weight: bold;
+  line-height: 1;
+  color: #ffe9b0;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  z-index: 4;
+  pointer-events: none;
+}
+
 /* 装备区 - 三排：武器、防具、马匹（弱化底板，贴近参考卡面） */
 .player-equipment {
   position: absolute;
@@ -541,7 +603,7 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  width: 113px;
+  width: 96px;
   padding: 2px;
   box-sizing: border-box;
   border: none;

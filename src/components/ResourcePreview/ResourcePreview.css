@@ -86,110 +86,81 @@
   overflow: auto;
 }
 
-.resource-card-stage {
+/* 铁索连环：10 种同风格变体，分别绑在刘备演示卡上对比 */
+.chain-variant-gallery {
+  flex: 1;
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 22px 26px;
+  align-content: flex-start;
 }
 
-.resource-card-scale {
-  width: 224px;
-  height: 288px;
+.chain-variant-item {
+  margin: 0;
+  width: 176px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.chain-variant-scale {
+  width: 176px;
+  height: 231px;
   position: relative;
 }
 
-.resource-card-scale > .player-avatar {
-  transform: scale(1.6);
+.chain-variant-scale > .player-avatar,
+.chain-variant-scale > .player-avatar-wrapper {
+  transform: scale(1.1);
   transform-origin: top left;
 }
 
-.resource-card-meta {
-  width: 224px;
-  text-align: center;
-}
-
-.resource-card-name {
-  font-size: 13px;
-  color: #ffe9b0;
-  letter-spacing: 1px;
-}
-
-.resource-card-desc {
-  margin-top: 3px;
-  font-size: 11px;
-  color: #b9a887;
-}
-
-.chain-style-list {
-  flex: 1;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
-  align-content: start;
-}
-
-.chain-style-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(212, 175, 55, 0.25);
-  background: rgba(255, 255, 255, 0.04);
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
-}
-
-.chain-style-item:hover {
-  border-color: rgba(232, 201, 122, 0.6);
-}
-
-.chain-style-item.selected {
-  border-color: #e8c97a;
-  background: rgba(232, 201, 122, 0.1);
-  box-shadow: 0 0 10px rgba(232, 201, 122, 0.35);
-}
-
-.chain-style-thumb {
-  width: 96px;
-  height: 32px;
-  flex-shrink: 0;
-  border-radius: 4px;
-  background-color: #14100c;
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: 100% 100%;
-}
-
-.chain-style-info {
+.chain-variant-item figcaption {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
+  gap: 3px;
 }
 
-.chain-style-name {
-  font-size: 13px;
-  font-weight: bold;
+/* 武将卡皮肤：展示 AI 参考截图复刻的整张武将卡 */
+.card-skin-gallery {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-content: flex-start;
+}
+
+.card-skin-item {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 300px;
+}
+
+.card-skin-item img {
+  width: 100%;
+  display: block;
+  border-radius: 10px;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65), 0 0 22px rgba(212, 175, 55, 0.16);
+}
+
+.card-skin-item figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.card-skin-name {
+  font-size: 14px;
+  letter-spacing: 1px;
   color: #ffe9b0;
 }
 
-.chain-style-desc {
+.card-skin-desc {
   font-size: 11px;
+  line-height: 1.6;
   color: #b9a887;
 }
 
-.chain-style-check {
-  align-self: flex-start;
-  padding: 1px 6px;
-  border-radius: 8px;
-  background: #e8c97a;
-  color: #14100c;
-  font-size: 10px;
-  white-space: nowrap;
-}

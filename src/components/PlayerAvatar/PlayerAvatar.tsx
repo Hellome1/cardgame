@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Player, Identity, SpellCardName, GamePhase, Kingdom } from '../../types/game';
-import { getSelectedChainStyle } from '../../game/ChainStyles';
 import './PlayerAvatar.css';
 
 // 势力旗牌底图（seedream 生成并做透明化处理，统一鎏金浮雕风格）
@@ -160,9 +159,16 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
 
   return (
     <div className="player-avatar-wrapper" data-ui={`player.avatar:${player.id}`}>
+      {/* 铁索绕卡：卡牌后面的两端折返段，只在左右卡边外露出一小截 */}
+      {player.isChained && (
+        <div className="chain-back" aria-hidden>
+          <span className="chain-back-stub left" />
+          <span className="chain-back-stub right" />
+        </div>
+      )}
       <div
         ref={setRef}
-        className={`player-avatar${isCurrentTurn ? ' current-turn' : ''}${isSelected ? ' selected' : ''}${player.isDead ? ' dead' : ''}${isHuman ? ' human' : ''}${isSelectable ? ' selectable' : ''}${isUnselectable ? ' unselectable' : ''}${isLord ? ' lord-general' : ''}${player.isChained ? ' chained' : ''} ${getKingdomClass(player.character.kingdom)}`}
+        className={`player-avatar${isCurrentTurn ? ' current-turn' : ''}${isSelected ? ' selected' : ''}${player.isDead ? ' dead' : ''}${isHuman ? ' human' : ''}${isSelectable ? ' selectable' : ''}${isUnselectable ? ' unselectable' : ''}${isLord ? ' lord-general' : ''} ${getKingdomClass(player.character.kingdom)}`}
         onClick={onClick}
         onDoubleClick={() => setShowSkillDetail(true)}
         title="双击查看武将技能"
@@ -182,10 +188,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
         {/* 连环状态 - 从素材图裁切的金属铁链横绑在武将牌上 */}
         {player.isChained && (
           <div className="chained-overlay" data-ui={`player.chained:${player.id}`}>
-            <span
-              className="chain-image"
-              style={{ backgroundImage: `url(${getSelectedChainStyle().url})` }}
-            />
+            <span className="chain-image" />
           </div>
         )}
 
@@ -308,6 +311,9 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
             )}
           </div>
         </div>
+
+        {/* 右下角「将」字角标，参考手游卡面（不占整行） */}
+        <div className="player-card-type" aria-hidden>将</div>
       </div>
 
       {/* 无懈可击响应阶段 - 武将牌下方的共享计时条（细黄色，宽度与武将牌一致） */}
