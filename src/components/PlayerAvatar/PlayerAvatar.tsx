@@ -3,6 +3,14 @@ import { Player, Identity, SpellCardName, GamePhase, Kingdom } from '../../types
 import { getSelectedChainStyle } from '../../game/ChainStyles';
 import './PlayerAvatar.css';
 
+// 势力旗牌底图（seedream 生成并做透明化处理，统一鎏金浮雕风格）
+const FACTION_PLATES: Record<string, string> = {
+  [Kingdom.WEI]: '/ui/card/faction_wei.png',
+  [Kingdom.SHU]: '/ui/card/faction_shu.png',
+  [Kingdom.WU]: '/ui/card/faction_wu.png',
+  [Kingdom.QUN]: '/ui/card/faction_qun.png',
+};
+
 interface PlayerAvatarProps {
   player: Player;
   isCurrentTurn: boolean;
@@ -50,6 +58,22 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
     }
   };
 
+  // 身份印玺内的单字
+  const getIdentityChar = (identity: Identity) => {
+    switch (identity) {
+      case Identity.LORD:
+        return '主';
+      case Identity.LOYALIST:
+        return '忠';
+      case Identity.REBEL:
+        return '反';
+      case Identity.TRAITOR:
+        return '内';
+      default:
+        return '';
+    }
+  };
+
   const getIdentityClass = (identity: Identity) => {
     switch (identity) {
       case Identity.LORD:
@@ -65,16 +89,28 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
     }
   };
 
-  const renderHearts = () => {
-    const hearts = [];
+  const renderHpGems = () => {
+    const gems = [];
     for (let i = 0; i < player.character.maxHp; i++) {
-      hearts.push(
-        <span key={i} className={`hp-heart ${i >= player.character.hp ? 'lost' : ''}`}>
-          ♥
-        </span>
+      gems.push(
+        <span key={i} className={`hp-gem ${i >= player.character.hp ? 'lost' : ''}`} />
       );
     }
-    return hearts;
+    return gems;
+  };
+
+  // 势力单字（用于左侧竖排名字条顶部）
+  const getKingdomChar = (kingdom: Kingdom) => {
+    switch (kingdom) {
+      case Kingdom.WEI:
+        return '魏';
+      case Kingdom.SHU:
+        return '蜀';
+      case Kingdom.WU:
+        return '吴';
+      default:
+        return '群';
+    }
   };
 
   // 获取判定区图标
@@ -147,7 +183,6 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
               className="chain-image"
               style={{ backgroundImage: `url(${getSelectedChainStyle().url})` }}
             />
-            <span className="chained-label">连环</span>
           </div>
         )}
 
@@ -179,25 +214,51 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           )}
         </div>
 
-        {/* 左上角 - 武将名称（纵向排列） */}
-        <div className="player-name-vertical">
-          {player.character.name}
+        {/* 左侧栏：势力旗牌（势力+武将名）+ 血量宝石 */}
+        <div className="player-left-column" data-ui={`player.left-column:${player.id}`}>
+          <div
+            className="player-faction-plate"
+            style={{ backgroundImage: `url(${FACTION_PLATES[player.character.kingdom] || FACTION_PLATES[Kingdom.QUN]})` }}
+          >
+            <span className="player-faction-char">{getKingdomChar(player.character.kingdom)}</span>
+            <span className="player-name-text">{player.character.name}</span>
+          </div>
+          <div className="player-hp-gems">{renderHpGems()}</div>
         </div>
 
-        {/* 中央区域 - 手牌数（皮肤已作为整张牌背景，不再显示头像框） */}
-        <div className="player-center-content">
-          <div className="player-cards">手牌: {player.handCards.length}</div>
+        {/* 左下角手牌数金币徽章 */}
+        <div className="player-hand-count" title={`手牌: ${player.handCards.length}`}>
+          <span className="player-hand-value">{player.handCards.length}</span>
         </div>
 
-        {/* 右侧边栏 - 身份和血条 */}
-        <div className="player-sidebar">
-          {showIdentity && (
-            <div className={`player-identity-vertical ${getIdentityClass(player.identity)}`}>
-              {getIdentityText(player.identity)}
-            </div>
-          )}
-          <div className="player-hp-vertical">{renderHearts()}</div>
+        {/* 四角鎏金角花 */}
+        <div className="card-corner-ornaments" aria-hidden="true">
+          <span className="frame-corner tl" />
+          <span className="frame-corner tr" />
+          <span className="frame-corner bl" />
+          <span className="frame-corner br" />
         </div>
+
+        {/* 右上角 - 身份印玺（主公/忠臣/反贼/内奸） */}
+        {showIdentity && (
+          <div
+            className={`player-identity-badge ${getIdentityClass(player.identity)}`}
+            title={getIdentityText(player.identity)}
+          >
+            <span className="player-identity-char">{getIdentityChar(player.identity)}</span>
+          </div>
+        )}
+
+        {/* 右侧竖排技能铭牌（参考手游卡面，仅展示技能名） */}
+        {player.character.skills.length > 0 && (
+          <div className="player-skill-plaques" data-ui={`player.skill-plaques:${player.id}`}>
+            {player.character.skills.map(skill => (
+              <div className="player-skill-plaque" key={skill.id} title={skill.description}>
+                {skill.name}
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* 装备区 - 三排：武器、防具、马匹 */}
         <div className="player-equipment">

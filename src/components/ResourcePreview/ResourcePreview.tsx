@@ -51,7 +51,6 @@ export const ResourcePreview: React.FC<ResourcePreviewProps> = ({ onClose }) => 
                     className="chain-image"
                     style={{ backgroundImage: `url(${selectedStyle.url})` }}
                   />
-                  <span className="chained-label">连环</span>
                 </div>
               </div>
             </div>
