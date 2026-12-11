@@ -15,6 +15,7 @@ interface PlayerAvatarProps {
   onClick?: () => void;
   setRef?: (el: HTMLElement | null) => void;
   gamePhase?: GamePhase;  // 当前游戏阶段
+  responseTimer?: { timeLeft: number; maxTime: number } | null;  // 无懈可击响应阶段的共享计时条
 }
 
 export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
@@ -29,6 +30,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   onClick,
   setRef,
   gamePhase,
+  responseTimer,
 }) => {
   // 双击武将牌查看技能详情
   const [showSkillDetail, setShowSkillDetail] = useState(false);
@@ -244,6 +246,18 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           </div>
         </div>
       </div>
+
+      {/* 无懈可击响应阶段 - 武将牌下方的共享计时条（细黄色，宽度与武将牌一致） */}
+      {responseTimer && responseTimer.maxTime > 0 && (
+        <div className="player-response-timer" data-ui={`player.response-timer:${player.id}`}>
+          <div
+            className="player-response-timer-bar"
+            style={{
+              width: `${Math.min(100, Math.max(0, (responseTimer.timeLeft / responseTimer.maxTime) * 100))}%`,
+            }}
+          />
+        </div>
+      )}
 
       {/* 技能详情弹窗 - 双击武将牌显示 */}
       {showSkillDetail && (

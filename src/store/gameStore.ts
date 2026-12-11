@@ -565,6 +565,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
+    // 无懈可击为所有玩家同时响应，没有单独的响应目标，由人类玩家代表响应
+    if (pendingResponse.request.responseType === ResponseType.NULLIFY) {
+      targetPlayerId = gameState.players.find(p => !p.isAI)?.id ?? '';
+    }
+
     const targetPlayer = gameState.players.find(p => p.id === targetPlayerId);
     if (!targetPlayer) return;
 
@@ -583,15 +588,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     // 根据响应类型处理不同的响应逻辑
     if (pendingResponse.request.responseType === ResponseType.NULLIFY) {
-      // 无懈可击响应 - 任何玩家都可以打出无懈可击
+      // 无懈可击响应（含连锁反无懈）：具体文案由引擎动作日志统一记录，避免错误与重复
       success = engine.respondToNullification(respondingPlayer.id, cardId);
-      if (success) {
-        if (cardId) {
-          logMessage = `${respondingPlayer.character.name} 打出【无懈可击】，抵消了【${pendingResponse.request.cardName}】`;
-        } else {
-          logMessage = `【${pendingResponse.request.cardName}】生效`;
-        }
-      }
     } else if (pendingResponse.request.responseType === ResponseType.DUEL) {
       // 决斗响应 - 双方轮流出杀
       success = engine.respondToDuel(targetPlayer.id, cardId);
@@ -664,7 +662,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (success) {
       set({
         gameState: engine.getState(),
-        logs: [logMessage, ...logs].slice(0, 50),
+        logs: logMessage ? [logMessage, ...logs].slice(0, 50) : logs,
         selectedCardId: null,
         selectedTargetIds: [],
         isTimerRunning: false,
@@ -864,7 +862,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
         const currentPlayer = gameState.players[gameState.currentPlayerIndex];
         const isHumanTurn = !currentPlayer.isAI;
         const isResponsePhase = gameState.phase === GamePhase.RESPONSE;
-        const isHumanResponse = isResponsePhase && gameState.pendingResponse?.request.targetPlayerId === gameState.players[0].id;
+        const pendingRequest = gameState.pendingResponse?.request;
+        const isHumanNullify = pendingRequest?.responseType === ResponseType.NULLIFY &&
+          (pendingRequest.nullifyPendingIds?.includes(gameState.players[0].id) ?? false);
+        const isHumanResponse = isResponsePhase && !!pendingRequest &&
+          (pendingRequest.targetPlayerId === gameState.players[0].id || isHumanNullify);
 
         if ((isHumanTurn && (gameState.phase === 'play' || gameState.phase === 'discard')) || isHumanResponse) {
           let timeLimit = 15;

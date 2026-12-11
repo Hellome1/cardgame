@@ -246,6 +246,10 @@ export const GameBoard: React.FC = () => {
   // 出牌显示区域状态 - 支持多张牌排列
   const [playedCards, setPlayedCards] = useState<PlayedCardInfo[]>([]);
 
+  // 无懈可击响应链中展示的牌：保留到结算结果出现后再统一消失
+  const heldPlayedCardIdsRef = useRef<Set<string>>(new Set());
+  const heldCardsClearTimerRef = useRef<NodeJS.Timeout | null>(null);
+
   // 离间选择模式（选择弃牌 + 两名男性目标）
   const [lijianMode, setLijianMode] = useState(false);
 
@@ -378,20 +382,26 @@ export const GameBoard: React.FC = () => {
     const isHumanTurn = !currentPlayer.isAI;
     const isResponsePhase = gameState.phase === GamePhase.RESPONSE;
     const pendingResponse = gameState.pendingResponse;
-    // 无懈可击提示：任意玩家（持有无懈可击、且不是锦囊使用者）都可以响应
+    // 无懈可击提示：人类玩家在本轮响应名单中即可响应（所有玩家同时响应，含锦囊使用者）
     const isHumanNullifyResponse = isResponsePhase &&
       pendingResponse?.request.responseType === ResponseType.NULLIFY &&
       !pendingResponse.resolved &&
-      pendingResponse.request.sourcePlayerId !== humanPlayer.id &&
+      (pendingResponse.request.nullifyPendingIds
+        ? pendingResponse.request.nullifyPendingIds.includes(humanPlayer.id)
+        : pendingResponse.request.targetPlayerId === humanPlayer.id) &&
       !humanPlayer.isDead &&
       humanPlayer.handCards.some(c => c.name === SpellCardName.NULLIFICATION);
     const isHumanResponse = isResponsePhase &&
       (gameState.pendingResponse?.request.targetPlayerId === humanPlayer.id || isHumanNullifyResponse);
+    // 无懈可击响应阶段：所有玩家共享同一个计时条（即使人类玩家不在本轮响应名单中也运行）
+    const isNullifyResponsePhase = isResponsePhase &&
+      pendingResponse?.request.responseType === ResponseType.NULLIFY &&
+      !pendingResponse.resolved;
     const isDyingPhase = gameState.phase === GamePhase.DYING;
     const isHumanDying = isDyingPhase && gameState.dyingState?.playerId === humanPlayer.id;
 
     // 只在需要玩家操作的阶段启动计时器
-    if ((isHumanTurn && (gameState.phase === GamePhase.PLAY || gameState.phase === GamePhase.DISCARD)) || isHumanResponse || isHumanDying) {
+    if ((isHumanTurn && (gameState.phase === GamePhase.PLAY || gameState.phase === GamePhase.DISCARD)) || isHumanResponse || isNullifyResponsePhase || isHumanDying) {
       // 不同阶段不同时间限制
       let timeLimit = 15; // 出牌阶段15秒
       if (gameState.phase === GamePhase.DISCARD) {
@@ -415,7 +425,10 @@ export const GameBoard: React.FC = () => {
     } else {
       stopTimer();
     }
-  }, [gameState?.phase, gameState?.currentPlayerIndex, gameState?.pendingResponse, gameState?.dyingState, isGameStarted]);
+  }, [gameState?.phase, gameState?.currentPlayerIndex, gameState?.pendingResponse,
+      gameState?.pendingResponse?.request.targetPlayerId, gameState?.pendingResponse?.request.nullifyCount,
+      gameState?.pendingResponse?.request.nullifyRound,
+      gameState?.dyingState, isGameStarted]);
 
   // 濒死阶段计时器超时处理
   useEffect(() => {
@@ -473,8 +486,9 @@ export const GameBoard: React.FC = () => {
       // 只处理出牌动作且有目标的情况，且action中包含cardName
       // 注意：GameAction.PLAY_CARD 的值是 'play_card'
       // 排除响应动作（如打出闪），不触发动画
-      if (action.action === 'play_card' && action.targetIds && action.targetIds.length > 0 && action.cardName && !action.isResponse) {
+      if (action.action === 'play_card' && action.targetIds && action.targetIds.length > 0 && action.cardName && !action.isResponse && !action.isEffectResult) {
         // 触发动画 - 支持多目标（如南蛮入侵、万箭齐发）
+        // 锦囊牌只在"打出"时播放一次，效果结算通知（isEffectResult）不再重复播放
         setCardAnimation({
           sourcePlayerId: action.playerId,
           targetPlayerIds: action.targetIds,  // 传递所有目标
@@ -483,12 +497,18 @@ export const GameBoard: React.FC = () => {
         });
       }
 
-      // 显示出牌信息（包括有目标和无目标的牌，以及决斗响应）
+      // 显示出牌信息（包括有目标和无目标的牌，以及决斗/无懈可击响应）
       // 决斗响应打出的杀日志文案不含"决斗"字样，这里用 pendingResponse 结构判断
       const gameStateForDisplay = useGameStore.getState().gameState;
       const isDuelResponse = action.isResponse &&
         gameStateForDisplay?.pendingResponse?.request.responseType === ResponseType.DUEL;
-      if (action.action === 'play_card' && action.cardName && (!action.isResponse || isDuelResponse)) {
+      // 无懈可击响应时引擎会先清除 pendingResponse 再通知，这里直接按牌名判断，确保在牌桌上展示
+      const isNullificationResponse = action.isResponse && action.cardName === SpellCardName.NULLIFICATION;
+      // 锦囊/响应链的结算结果通知（效果结算或即将生效/被抵消）
+      const isEffectResultAction = action.isEffectResult === true;
+      const isSpellResultAction = action.action === 'play_card' && (isEffectResultAction ||
+        (!!action.logMessage && (action.logMessage.includes('被无懈可击抵消') || action.logMessage.endsWith('生效'))));
+      if (action.action === 'play_card' && action.cardName && (!action.isResponse || isDuelResponse || isNullificationResponse)) {
         const gameState = gameStateForDisplay;
         if (gameState) {
           const player = gameState.players.find(p => p.id === action.playerId);
@@ -521,6 +541,7 @@ export const GameBoard: React.FC = () => {
           }
 
           if (player && playedCard) {
+            const playedCardId = playedCard.id;
             const newCard: PlayedCardInfo = {
               id: `card_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
               card: playedCard,
@@ -529,16 +550,50 @@ export const GameBoard: React.FC = () => {
               timestamp: Date.now(),
             };
 
-            // 添加新牌到列表开头
-            setPlayedCards(prev => [newCard, ...prev].slice(0, 5)); // 最多显示5张牌
+            // 响应链中的牌（锦囊本体与无懈可击）保留到结算结果出现后再统一消失
+            const isChainDisplayCard = !isEffectResultAction && (
+              isNullificationResponse ||
+              (!action.isResponse && playedCard.type === CardType.SPELL)
+            );
 
-            // 3秒后移除这张牌
-            setTimeout(() => {
-              setPlayedCards(prev => prev.filter(c => c.id !== newCard.id));
-            }, 3000);
+            // 添加新牌到列表开头；同一张牌在"打出"与"效果结算"时各通知一次，去重避免重复展示
+            setPlayedCards(prev => {
+              const duplicated = prev.some(
+                c => c.card.id === playedCardId && c.playerName === newCard.playerName
+              );
+              if (duplicated) return prev;
+              return [newCard, ...prev].slice(0, 5); // 最多显示5张牌
+            });
+
+            if (isChainDisplayCard) {
+              // 新一轮响应开始，取消上一次的清除计划，等待本轮结算结果
+              if (heldCardsClearTimerRef.current) {
+                clearTimeout(heldCardsClearTimerRef.current);
+                heldCardsClearTimerRef.current = null;
+              }
+              heldPlayedCardIdsRef.current.add(newCard.id);
+            } else {
+              // 3秒后移除这张牌
+              setTimeout(() => {
+                setPlayedCards(prev => prev.filter(c => c.id !== newCard.id));
+              }, 3000);
+            }
           }
         }
 
+      }
+
+      // 结算结果出现（如进入/不进入连环状态）：响应链展示的牌再保留 3 秒后统一消失
+      if (isSpellResultAction && heldPlayedCardIdsRef.current.size > 0) {
+        const heldIds = new Set(heldPlayedCardIdsRef.current);
+        heldPlayedCardIdsRef.current.clear();
+        if (heldCardsClearTimerRef.current) {
+          clearTimeout(heldCardsClearTimerRef.current);
+        }
+        heldCardsClearTimerRef.current = setTimeout(() => {
+          heldCardsClearTimerRef.current = null;
+          setPlayedCards(prev => prev.filter(c => !heldIds.has(c.id)));
+        }, 3000);
       }
 
       // 处理技能动作（如司马懿的反馈）
@@ -692,8 +747,24 @@ export const GameBoard: React.FC = () => {
       if (sourceEl && boardEl) {
         const sourceRect = sourceEl.getBoundingClientRect();
         const boardRect = boardEl.getBoundingClientRect();
-        const sourceX = sourceRect.left + sourceRect.width / 2 - boardRect.left;
-        const sourceY = sourceRect.top + sourceRect.height / 2 - boardRect.top;
+        const sourceCenter = {
+          x: sourceRect.left + sourceRect.width / 2,
+          y: sourceRect.top + sourceRect.height / 2,
+        };
+
+        // 计算从矩形中心沿指定方向射出后与矩形边缘的交点
+        const getEdgePoint = (
+          center: { x: number; y: number },
+          width: number,
+          height: number,
+          dirX: number,
+          dirY: number
+        ) => {
+          const scaleX = dirX !== 0 ? (width / 2) / Math.abs(dirX) : Infinity;
+          const scaleY = dirY !== 0 ? (height / 2) / Math.abs(dirY) : Infinity;
+          const scale = Math.min(scaleX, scaleY);
+          return { x: center.x + dirX * scale, y: center.y + dirY * scale };
+        };
 
         // 计算所有目标的连线位置
         const positions: { start: { x: number, y: number }, end: { x: number, y: number } }[] = [];
@@ -702,11 +773,30 @@ export const GameBoard: React.FC = () => {
           const targetEl = playerRefs.current.get(targetId);
           if (targetEl) {
             const targetRect = targetEl.getBoundingClientRect();
+            const targetCenter = {
+              x: targetRect.left + targetRect.width / 2,
+              y: targetRect.top + targetRect.height / 2,
+            };
+            const dx = targetCenter.x - sourceCenter.x;
+            const dy = targetCenter.y - sourceCenter.y;
+            const length = Math.hypot(dx, dy);
+            if (length === 0) continue;
+            const dirX = dx / length;
+            const dirY = dy / length;
+
+            // 起点：使用者武将牌边缘再向外 8px（从武将牌外出发）
+            const startEdge = getEdgePoint(sourceCenter, sourceRect.width, sourceRect.height, dirX, dirY);
+            // 终点：目标武将牌边缘（箭头指向武将牌）
+            const endEdge = getEdgePoint(targetCenter, targetRect.width, targetRect.height, -dirX, -dirY);
+
             positions.push({
-              start: { x: sourceX, y: sourceY },
+              start: {
+                x: startEdge.x + dirX * 8 - boardRect.left,
+                y: startEdge.y + dirY * 8 - boardRect.top,
+              },
               end: {
-                x: targetRect.left + targetRect.width / 2 - boardRect.left,
-                y: targetRect.top + targetRect.height / 2 - boardRect.top,
+                x: endEdge.x - boardRect.left,
+                y: endEdge.y - boardRect.top,
               },
             });
           }
@@ -842,7 +932,7 @@ export const GameBoard: React.FC = () => {
   const isHumanTurn = currentPlayer.id === humanPlayer.id;
   const opponents = gameState.players.filter((_, index) => index !== 0);
 
-  // 无懈可击响应：任意玩家（持有无懈可击且不是锦囊使用者）都可以打出
+  // 无懈可击响应：轮到人类玩家被询问时提示（支持反无懈连锁）
   const pendingNullify = gameState.phase === GamePhase.RESPONSE &&
     gameState.pendingResponse?.request.responseType === ResponseType.NULLIFY &&
     !gameState.pendingResponse.resolved
@@ -850,12 +940,17 @@ export const GameBoard: React.FC = () => {
     : undefined;
   const humanNullifyCard = humanPlayer.handCards.find(c => c.name === SpellCardName.NULLIFICATION);
   const isHumanNullifyPrompt = !!pendingNullify &&
-    pendingNullify.request.sourcePlayerId !== humanPlayer.id &&
+    (pendingNullify.request.nullifyPendingIds
+      ? pendingNullify.request.nullifyPendingIds.includes(humanPlayer.id)
+      : pendingNullify.request.targetPlayerId === humanPlayer.id) &&
     !humanPlayer.isDead &&
     !!humanNullifyCard;
-  const nullifySourcePlayer = pendingNullify
-    ? gameState.players.find(p => p.id === pendingNullify.request.sourcePlayerId)
-    : undefined;
+  const isCounterNullify = ((pendingNullify?.request.nullifyCount ?? 0) % 2) === 1;
+
+  // 无懈可击响应阶段：所有玩家共享同一个倒计时（武将牌下方细黄色计时条）
+  const sharedResponseTimer = pendingNullify && isTimerRunning && !isPaused && maxTime > 0
+    ? { timeLeft, maxTime }
+    : null;
 
   // 找到主公
   const lordPlayer = gameState.players.find(p => p.identity === Identity.LORD);
@@ -1797,9 +1892,11 @@ export const GameBoard: React.FC = () => {
           {/* 对手区域 */}
           <div className="opponents-area" data-ui="board.opponents" data-ui-layout="region">
             {opponents.map((player, index) => {
-              // 判断是否是响应阶段的目标玩家
+              // 判断是否是响应阶段被结算的目标玩家（无懈可击响应时高亮锦囊的实际目标）
               const isResponseTarget = gameState.phase === GamePhase.RESPONSE &&
-                gameState.pendingResponse?.request.targetPlayerId === player.id;
+                (gameState.pendingResponse?.request.responseType === ResponseType.NULLIFY
+                  ? gameState.pendingResponse?.request.nullifyTargetId === player.id
+                  : gameState.pendingResponse?.request.targetPlayerId === player.id);
               // 响应阶段高亮目标玩家，否则高亮当前回合玩家
               const showHighlight = isResponseTarget ||
                 (gameState.phase !== GamePhase.RESPONSE && gameState.currentPlayerIndex === index + 1);
@@ -1817,6 +1914,7 @@ export const GameBoard: React.FC = () => {
                   isUnselectable={isTargetUnselectable(player)}
                   onClick={() => handlePlayerClick(player.id)}
                   setRef={setPlayerRef(player.id)}
+                  responseTimer={sharedResponseTimer}
                 />
               );
             })}
@@ -1930,7 +2028,9 @@ export const GameBoard: React.FC = () => {
               <PlayerAvatar
                 player={humanPlayer}
                 isCurrentTurn={isHumanTurn || (gameState.phase === GamePhase.RESPONSE &&
-                  gameState.pendingResponse?.request.targetPlayerId === humanPlayer.id)}
+                  (gameState.pendingResponse?.request.responseType === ResponseType.NULLIFY
+                    ? gameState.pendingResponse?.request.nullifyTargetId === humanPlayer.id
+                    : gameState.pendingResponse?.request.targetPlayerId === humanPlayer.id))}
                 isSelected={selectedTargetIds.includes(humanPlayer.id)}
                 isHuman={true}
                 showIdentity={true}
@@ -1940,6 +2040,7 @@ export const GameBoard: React.FC = () => {
                 onClick={() => handlePlayerClick(humanPlayer.id)}
                 setRef={setPlayerRef(humanPlayer.id)}
                 gamePhase={gameState.phase}
+                responseTimer={sharedResponseTimer}
               />
 
               {/* 技能按钮：贴在武将牌外侧左下角，始终显示，不可用时置灰 */}
@@ -2016,11 +2117,11 @@ export const GameBoard: React.FC = () => {
                   })()
                 )}
 
-                {/* 响应阶段提示（无懈可击） - 任意玩家都可打出无懈可击抵消锦囊牌 */}
+                {/* 响应阶段提示（无懈可击/反无懈） - 所有玩家同时响应，高亮被结算的目标 */}
                 {isHumanNullifyPrompt && humanNullifyCard && pendingNullify && (
                   <ResponseNotice
-                    title={`${nullifySourcePlayer?.character.name || '某玩家'} 使用了【${pendingNullify.request.cardName}】`}
-                    hint="是否打出【无懈可击】抵消该锦囊牌？"
+                    title={`【${pendingNullify.request.cardName}】即将${isCounterNullify ? '失效' : '生效'}`}
+                    hint="是否打出【无懈可击】？"
                     onConfirm={() => respondToAttack(humanNullifyCard.id)}
                     onCancel={() => respondToAttack()}
                     confirmText="打出无懈可击"
@@ -2438,11 +2539,6 @@ export const GameBoard: React.FC = () => {
           <div className="card-animation-container">
             <svg className="card-animation-svg" style={{ width: '100%', height: '100%' }}>
               <defs>
-                <linearGradient id="lineGradient" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#ffd700" />
-                  <stop offset="50%" stopColor="#ff6b6b" />
-                  <stop offset="100%" stopColor="#ffd700" />
-                </linearGradient>
                 <filter id="glow">
                   <feGaussianBlur stdDeviation="2" result="coloredBlur" />
                   <feMerge>
@@ -2452,61 +2548,19 @@ export const GameBoard: React.FC = () => {
                 </filter>
               </defs>
 
-              {/* 多条发光线条 - 支持多目标（如南蛮入侵、万箭齐发） */}
+              {/* 多条细黄色线条 - 从使用者武将牌外指向目标武将牌（支持多目标） */}
               {linePositions.map((pos, index) => (
-                <g key={index}>
-                  {/* 发光背景线 - 更细 */}
-                  <line
-                    x1={pos.start.x}
-                    y1={pos.start.y}
-                    x2={pos.end.x}
-                    y2={pos.end.y}
-                    stroke="#ff6b6b"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                    opacity="0.3"
-                    className="card-animation-line-glow-bg"
-                  />
-                  <line
-                    x1={pos.start.x}
-                    y1={pos.start.y}
-                    x2={pos.end.x}
-                    y2={pos.end.y}
-                    stroke="url(#lineGradient)"
-                    strokeWidth={1.5}
-                    strokeLinecap="round"
-                    filter="url(#glow)"
-                    className="card-animation-line"
-                  />
-
-                  {/* 箭头 - 计算角度指向目标 */}
-                  {(() => {
-                    const dx = pos.end.x - pos.start.x;
-                    const dy = pos.end.y - pos.start.y;
-                    const angle = Math.atan2(dy, dx);
-                    const arrowLength = 12;
-                    const arrowWidth = 6;
-
-                    // 箭头尖端在终点，向后延伸
-                    const tipX = pos.end.x;
-                    const tipY = pos.end.y;
-                    const baseX = tipX - arrowLength * Math.cos(angle);
-                    const baseY = tipY - arrowLength * Math.sin(angle);
-                    const leftX = baseX + arrowWidth * Math.sin(angle);
-                    const leftY = baseY - arrowWidth * Math.cos(angle);
-                    const rightX = baseX - arrowWidth * Math.sin(angle);
-                    const rightY = baseY + arrowWidth * Math.cos(angle);
-
-                    return (
-                      <polygon
-                        points={`${tipX},${tipY} ${leftX},${leftY} ${rightX},${rightY}`}
-                        fill="#ffd700"
-                        filter="url(#glow)"
-                        className="card-animation-arrow"
-                      />
-                    );
-                  })()}
-                </g>
+                <line
+                  key={index}
+                  x1={pos.start.x}
+                  y1={pos.start.y}
+                  x2={pos.end.x}
+                  y2={pos.end.y}
+                  stroke="#ffd700"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  className="card-animation-line"
+                />
               ))}
             </svg>
 
@@ -2521,7 +2575,14 @@ export const GameBoard: React.FC = () => {
                   transform: 'translateX(-50%)',
                 }}
               >
-                【{cardAnimation.cardName}】
+                {(() => {
+                  const sourceName = gameState.players.find(p => p.id === cardAnimation.sourcePlayerId)?.character.name ?? '';
+                  const targetNames = cardAnimation.targetPlayerIds
+                    .map(id => gameState.players.find(p => p.id === id)?.character.name)
+                    .filter(Boolean)
+                    .join('、');
+                  return `【${cardAnimation.cardName}】${sourceName} → ${targetNames}`;
+                })()}
               </div>
             )}
           </div>

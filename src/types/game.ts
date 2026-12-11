@@ -167,6 +167,11 @@ export interface ResponseRequest {
   damage: number;              // 不响应时受到的伤害
   timeout?: number;            // 响应超时时间（毫秒）
   responseType?: ResponseType; // 响应类型
+  nullifyTargetId?: string;    // 无懈可击所抵消锦囊牌的实际目标（仅用于UI展示"使用者 → 目标"）
+  nullifyCount?: number;       // 无懈可击连锁层数（偶数表示锦囊将生效，奇数表示锦囊将被抵消）
+  nullifyRound?: number;       // 当前响应轮次（每次有人打出无懈可击后开启新一轮）
+  nullifyPendingIds?: string[]; // 本轮仍可获得响应机会（持有无懈可击且尚未表态）的玩家
+  nullifyLastPlayerId?: string; // 最近打出无懈可击的玩家
   spellCardEffect?: () => void; // 锦囊牌效果（用于无懈可击抵消后执行）
   damageType?: 'normal' | 'fire' | 'thunder'; // 伤害类型
 }
@@ -245,6 +250,7 @@ export enum GameAction {
   END_TURN = 'end_turn',
   JUDGE = 'judge',
   SKILL_STEAL_CARD = 'skill_steal_card', // 技能获得手牌（如反馈）
+  RESPONSE = 'response', // 响应阶段内部流转（用于刷新UI，不产生日志）
 }
 
 // 动作请求

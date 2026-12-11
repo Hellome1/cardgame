@@ -556,9 +556,28 @@
 /* 武将牌外层包装器 */
 .player-avatar-wrapper {
   display: flex;
-  flex-direction: row;
-  align-items: flex-end;
+  flex-direction: column;
+  align-items: flex-start;
   position: relative;
+}
+
+/* 无懈可击响应阶段 - 武将牌下方的共享计时条（细黄色，宽度与武将牌一致） */
+.player-response-timer {
+  width: 140px;
+  height: 3px;
+  margin-top: 4px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 215, 0, 0.4);
+  border-radius: 2px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.player-response-timer-bar {
+  height: 100%;
+  background: #ffd700;
+  border-radius: 1px;
+  transition: width 1s linear;
 }
 
 /* 技能区 - 武将牌左边外面，下边对齐 */
