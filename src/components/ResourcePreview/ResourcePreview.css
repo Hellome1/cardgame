@@ -109,8 +109,7 @@
   position: relative;
 }
 
-.chain-variant-scale > .player-avatar,
-.chain-variant-scale > .player-avatar-wrapper {
+.chain-variant-scale > .player-avatar {
   transform: scale(1.1);
   transform-origin: top left;
 }

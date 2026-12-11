@@ -159,13 +159,6 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
 
   return (
     <div className="player-avatar-wrapper" data-ui={`player.avatar:${player.id}`}>
-      {/* 铁索绕卡：卡牌后面的两端折返段，只在左右卡边外露出一小截 */}
-      {player.isChained && (
-        <div className="chain-back" aria-hidden>
-          <span className="chain-back-stub left" />
-          <span className="chain-back-stub right" />
-        </div>
-      )}
       <div
         ref={setRef}
         className={`player-avatar${isCurrentTurn ? ' current-turn' : ''}${isSelected ? ' selected' : ''}${player.isDead ? ' dead' : ''}${isHuman ? ' human' : ''}${isSelectable ? ' selectable' : ''}${isUnselectable ? ' unselectable' : ''}${isLord ? ' lord-general' : ''} ${getKingdomClass(player.character.kingdom)}`}

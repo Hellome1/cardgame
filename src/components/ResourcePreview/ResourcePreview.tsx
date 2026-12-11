@@ -65,22 +65,16 @@ export const ResourcePreview: React.FC<ResourcePreviewProps> = ({ onClose }) => 
             <div className="chain-variant-gallery" data-ui="resource.chain.gallery">
               <figure className="chain-variant-item">
                 <div className="chain-variant-scale">
-                  <div className="player-avatar-wrapper">
-                    <div className="chain-back" aria-hidden>
-                      <span className="chain-back-stub left" />
-                      <span className="chain-back-stub right" />
-                    </div>
-                    <div className="player-avatar kingdom-shu chained" data-ui="resource.chain.applied">
-                      <img className="general-skin-bg" src="/avatars/liubei.jpg" alt="刘备" />
-                      <div className="chained-overlay">
-                        <span className="chain-image" />
-                      </div>
+                  <div className="player-avatar kingdom-shu chained" data-ui="resource.chain.applied">
+                    <img className="general-skin-bg" src="/avatars/liubei.jpg" alt="刘备" />
+                    <div className="chained-overlay">
+                      <span className="chain-image" />
                     </div>
                   </div>
                 </div>
                 <figcaption>
-                  <span className="card-skin-name">当前使用 · 绕卡折返</span>
-                  <span className="card-skin-desc">两端在卡边折向牌背</span>
+                  <span className="card-skin-name">当前使用 · 标准古铜</span>
+                  <span className="card-skin-desc">大小环交替 · 卡高 46% 横绑</span>
                 </figcaption>
               </figure>
               {CHAIN_VARIANTS.map((variant) => (

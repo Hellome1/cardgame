@@ -386,44 +386,11 @@
   pointer-events: none;
 }
 
-/* 铁索绕卡：卡后两端的折返段，只在卡边外露出一小截，制造“绕到牌背”的透视 */
-.chain-back {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.chain-back-stub {
-  position: absolute;
-  top: 96.8px;
-  width: 40px;
-  height: 20px;
-  background-image: url('/chains/chain_bound.png?v=1');
-  background-repeat: no-repeat;
-  background-size: 170px 20px;
-  filter: brightness(0.7) contrast(1.06) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.7));
-}
-
-/* 左端：链环向后折，靠近卡边的一段被卡牌挡住，只露出外面一小截 */
-.chain-back-stub.left {
-  left: -39px;
-  transform: translateY(-50%) perspective(110px) rotateY(-55deg);
-  transform-origin: right center;
-  background-position: left center;
-}
-
-.chain-back-stub.right {
-  right: -39px;
-  transform: translateY(-50%) perspective(110px) rotateY(55deg);
-  transform-origin: left center;
-  background-position: right center;
-}
-
-/* 铁索素材：一条古铜铁链紧勒在卡面，两端接到卡后折返段，卡高 46% 处横绑 */
+/* 铁索素材：大小环交替的古铜铁链，紧勒在卡面，卡高 46% 处横绑 */
 .chain-image {
   position: absolute;
-  left: -5px;
-  right: -5px;
+  left: -3px;
+  right: -3px;
   top: 46%;
   height: 20px;
   transform: translateY(-50%);
