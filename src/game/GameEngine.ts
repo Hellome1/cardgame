@@ -1013,11 +1013,13 @@ export class GameEngine {
   // 执行多目标锦囊牌（南蛮入侵、万箭齐发）：按座位顺序逐个目标结算，
   // 每个目标各自拥有一次无懈可击响应时机，未被抵消再进入杀/闪响应
   private executeMultiTargetSpell(player: Player, card: Card): boolean {
-    const seatOrder = new Map(this.state.players.map((p, index) => [p.id, index]));
-    const targetPlayers = this.state.players
-      .filter(p => p.id !== player.id && !p.isDead)
-      .sort((a, b) => (seatOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
-        (seatOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+    // 座位顺序：从使用者的下家开始，按回合顺序（下标递增取模）环绕一圈
+    const players = this.state.players;
+    const sourceIndex = players.findIndex(p => p.id === player.id);
+    const targetPlayers = Array.from(
+      { length: Math.max(players.length - 1, 0) },
+      (_, i) => players[(sourceIndex + 1 + i) % players.length]
+    ).filter(p => p && p.id !== player.id && !p.isDead);
 
     if (targetPlayers.length === 0) {
       console.log(`【${card.name}】没有目标需要响应`);

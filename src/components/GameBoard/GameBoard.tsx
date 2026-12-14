@@ -1359,6 +1359,44 @@ export const GameBoard: React.FC = () => {
     return true;
   };
 
+  // 选中牌在出牌阶段的目标需求（考虑武圣/龙胆当杀、国色当乐不思蜀的技能转换）
+  const getSelectedCardTargetMode = (card: GameCard): 'attack' | 'indulgence' | 'targeted' | 'none' => {
+    if (card.type === CardType.EQUIPMENT) return 'none';
+
+    const isAttackName = card.name === BasicCardName.ATTACK ||
+      card.name === BasicCardName.THUNDER_ATTACK ||
+      card.name === BasicCardName.FIRE_ATTACK_CARD;
+
+    // 杀，或可通过武圣/龙胆当作杀使用
+    if (isAttackName ||
+      (hasSkill(humanPlayer, SkillId.WUSHENG) && card.color === CardColor.RED) ||
+      (hasSkill(humanPlayer, SkillId.LONGDAN) && card.name === BasicCardName.DODGE)) {
+      return 'attack';
+    }
+
+    // 国色：红桃牌可当作乐不思蜀使用
+    if (hasSkill(humanPlayer, SkillId.GUOSE) && card.suit === CardSuit.HEART && card.name !== SpellCardName.INDULGENCE) {
+      return 'indulgence';
+    }
+
+    // 基本牌中只有杀系列需要指定其他角色（闪/桃/酒均为自用或响应牌）
+    if (card.type === CardType.BASIC) return 'none';
+
+    if (card.type === CardType.SPELL) {
+      const noTargetSpells = [
+        SpellCardName.DRAW_TWO,        // 无中生有
+        SpellCardName.SAVAGE,          // 南蛮入侵
+        SpellCardName.ARCHERY,         // 万箭齐发
+        SpellCardName.PEACH_GARDEN,    // 桃园结义
+        SpellCardName.GRAIN,           // 五谷丰登
+        SpellCardName.NULLIFICATION,   // 无懈可击（响应牌）
+      ];
+      return noTargetSpells.includes(card.name as SpellCardName) ? 'none' : 'targeted';
+    }
+
+    return 'none';
+  };
+
   // 检查是否可以选择某个玩家作为目标
   const canSelectTarget = (targetPlayer: typeof humanPlayer): boolean => {
     if (!isHumanTurn || gameState.phase !== GamePhase.PLAY) return false;
@@ -1394,39 +1432,32 @@ export const GameBoard: React.FC = () => {
     // 不能选择其他玩家作为目标（装备牌和火攻已经处理过了）
     if (targetPlayer.id === humanPlayer.id) return false;
 
-    // 根据卡牌类型检查距离
-    if (selectedCard.type === CardType.BASIC &&
-      (selectedCard.name === BasicCardName.ATTACK ||
-        selectedCard.name === BasicCardName.THUNDER_ATTACK ||
-        selectedCard.name === BasicCardName.FIRE_ATTACK_CARD)) {
-      // 杀（包括普通杀、雷杀、火杀）：检查攻击范围
+    const targetMode = getSelectedCardTargetMode(selectedCard);
+
+    // 杀（含武圣/龙胆转换）：检查攻击范围
+    if (targetMode === 'attack') {
       return DistanceCalculator.canAttack(humanPlayer, targetPlayer, gameState.players);
     }
 
-    if (selectedCard.type === CardType.SPELL) {
-      // 不需要选择目标的锦囊牌
-      const noTargetSpells = [
-        SpellCardName.DRAW_TWO,  // 无中生有
-        SpellCardName.SAVAGE,    // 南蛮入侵
-        SpellCardName.ARCHERY,   // 万箭齐发
-        SpellCardName.PEACH_GARDEN, // 桃园结义
-        SpellCardName.NULLIFICATION, // 无懈可击（响应牌，不能指定玩家）
-      ];
-      if (noTargetSpells.includes(selectedCard.name as SpellCardName)) {
-        return false; // 这些牌不需要选择目标
-      }
-
-      if (selectedCard.name === SpellCardName.STEAL ||
-        selectedCard.name === SpellCardName.SUPPLY_SHORTAGE ||
-        selectedCard.name === SpellCardName.INDULGENCE) {
-        // 顺手牵羊、兵粮寸断、乐不思蜀：距离限制为1
-        const distance = DistanceCalculator.calculateDistance(humanPlayer, targetPlayer, gameState.players);
-        return distance <= 1;
-      }
-      // 过河拆桥、决斗、火攻等需要选择目标，没有距离限制
-      return true;
+    // 乐不思蜀（含国色转换）：距离限制为1
+    if (targetMode === 'indulgence') {
+      return DistanceCalculator.calculateDistance(humanPlayer, targetPlayer, gameState.players) <= 1;
     }
 
+    // 不需要选择目标的牌（闪/桃/酒等基本牌、无目标锦囊）
+    if (targetMode === 'none') {
+      return false;
+    }
+
+    // 其他需要指定目标的锦囊牌
+    if (selectedCard.name === SpellCardName.STEAL ||
+      selectedCard.name === SpellCardName.SUPPLY_SHORTAGE ||
+      selectedCard.name === SpellCardName.INDULGENCE) {
+      // 顺手牵羊、兵粮寸断、乐不思蜀：距离限制为1
+      const distance = DistanceCalculator.calculateDistance(humanPlayer, targetPlayer, gameState.players);
+      return distance <= 1;
+    }
+    // 过河拆桥、决斗等需要选择目标，没有距离限制
     return true;
   };
 
@@ -1446,23 +1477,9 @@ export const GameBoard: React.FC = () => {
     const selectedCard = humanPlayer.handCards.find(c => c.id === selectedCardId);
     if (!selectedCard) return false;
 
-    // 装备牌不需要选择其他玩家目标
-    if (selectedCard.type === CardType.EQUIPMENT) {
+    // 装备牌或不需要选择目标的牌（闪/桃/酒等基本牌、无目标锦囊）：不置灰
+    if (getSelectedCardTargetMode(selectedCard) === 'none') {
       return false;
-    }
-
-    // 不需要选择目标的锦囊牌
-    if (selectedCard.type === CardType.SPELL) {
-      const noTargetSpells = [
-        SpellCardName.DRAW_TWO,  // 无中生有
-        SpellCardName.SAVAGE,    // 南蛮入侵
-        SpellCardName.ARCHERY,   // 万箭齐发
-        SpellCardName.PEACH_GARDEN, // 桃园结义
-        SpellCardName.NULLIFICATION, // 无懈可击（响应牌，不能指定玩家）
-      ];
-      if (noTargetSpells.includes(selectedCard.name as SpellCardName)) {
-        return false;
-      }
     }
 
     // 对于需要选择目标但不可选的卡牌，显示灰色
@@ -1813,6 +1830,12 @@ export const GameBoard: React.FC = () => {
       );
       return canUseIndulgence;
     }
+
+    // 闪是响应牌，出牌阶段不能直接使用（武圣/龙胆转换已在上面处理）
+    if (card.name === BasicCardName.DODGE) return false;
+
+    // 桃：体力已满时不能使用（武圣/国色转换已在上面处理）
+    if (card.name === BasicCardName.PEACH && humanPlayer.character.hp >= humanPlayer.character.maxHp) return false;
 
     return true;
   };
