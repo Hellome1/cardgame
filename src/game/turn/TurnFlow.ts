@@ -1,6 +1,6 @@
 import {
   GameState, Player, Card, ActionRequest, GameAction, GamePhase, CardType,
-  Identity, ResponseType, SpellCardName,
+  Identity, ResponseType, SpellCardName, BasicCardName,
 } from '../../types/game';
 import { CardManager } from '../CardManager';
 import { ReplayLogger, serializeCard } from '../ReplayLogger';
@@ -686,11 +686,17 @@ export class TurnFlow {
 
       if (player.isAI) {
         console.log(`AI ${player.character.name} 自动弃牌 ${cardsToDiscard} 张`);
-        // AI自动弃牌 - 优先弃基本牌
-        const sortedCards = [...player.handCards].sort((a, b) => {
-          const priority = { [CardType.BASIC]: 0, [CardType.SPELL]: 1, [CardType.EQUIPMENT]: 2 };
-          return priority[a.type] - priority[b.type];
-        });
+        // AI自动弃牌 - 优先保留闪/桃/酒/无懈可击等保命牌，优先弃置其他牌
+        const keepPriority = (card: Card): number => {
+          if (card.name === BasicCardName.PEACH) return 100;
+          if (card.name === BasicCardName.DODGE) return 95;
+          if (card.name === SpellCardName.NULLIFICATION) return 90;
+          if (card.name === BasicCardName.WINE) return 85;
+          if (card.type === CardType.EQUIPMENT) return 40;
+          if (card.type === CardType.SPELL) return 30;
+          return 10; // 其他基本牌（杀）
+        };
+        const sortedCards = [...player.handCards].sort((a, b) => keepPriority(a) - keepPriority(b));
 
         const cardsToRemove = sortedCards.slice(0, cardsToDiscard);
         const discardedCardNames: string[] = [];

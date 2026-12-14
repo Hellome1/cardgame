@@ -10,6 +10,9 @@ const FACTION_PLATES: Record<string, string> = {
   [Kingdom.QUN]: '/ui/card/faction_qun.png',
 };
 
+// 座位号的中文数字显示（一、二、三……）
+const SEAT_NUMERALS = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+
 interface PlayerAvatarProps {
   player: Player;
   isCurrentTurn: boolean;
@@ -345,43 +348,45 @@ const PlayerAvatarComponent: React.FC<PlayerAvatarProps> = ({
         <div className="player-card-type" aria-hidden>将</div>
       </div>
 
-      {/* 座位顺序 - 武将牌下方，按此顺序行动 */}
-      {seatNumber !== undefined && (
-        <div
-          className="player-seat-badge"
-          data-ui={`player.seat:${player.id}`}
-          title="座位顺序：按此顺序行动"
-        >
-          座位 {seatNumber}
-        </div>
-      )}
-
-      {/* 无懈可击响应阶段 - 武将牌下方的共享计时条（细黄色，宽度与武将牌一致） */}
-      {responseTimer && responseTimer.maxTime > 0 && (
-        <div className="player-response-timer" data-ui={`player.response-timer:${player.id}`}>
+      {/* 武将牌下方：座位号作为背景，计时条覆盖在座位号上方 */}
+      <div className="player-seat-area" data-ui={`player.seat-area:${player.id}`}>
+        {seatNumber !== undefined && (
           <div
-            className="player-response-timer-bar"
-            style={{
-              width: `${Math.min(100, Math.max(0, (responseTimer.timeLeft / responseTimer.maxTime) * 100))}%`,
-            }}
-          />
-        </div>
-      )}
+            className="player-seat-badge"
+            data-ui={`player.seat:${player.id}`}
+            title="座位顺序：按此顺序行动"
+          >
+            {SEAT_NUMERALS[seatNumber - 1] ?? seatNumber}
+          </div>
+        )}
 
-      {/* Bot 出牌阶段 - 武将牌下方的倒计时条与剩余秒数 */}
-      {turnTimer && turnTimer.maxTime > 0 && (
-        <div className="player-turn-timer" data-ui={`player.turn-timer:${player.id}`} title="出牌阶段倒计时">
-          <div className="player-turn-timer-track">
+        {/* 无懈可击响应阶段 - 覆盖在座位号上方的共享计时条 */}
+        {responseTimer && responseTimer.maxTime > 0 && (
+          <div className="player-response-timer" data-ui={`player.response-timer:${player.id}`}>
             <div
-              className="player-turn-timer-bar"
+              className="player-response-timer-bar"
               style={{
-                width: `${Math.min(100, Math.max(0, (turnTimer.timeLeft / turnTimer.maxTime) * 100))}%`,
+                width: `${Math.min(100, Math.max(0, (responseTimer.timeLeft / responseTimer.maxTime) * 100))}%`,
               }}
             />
           </div>
-          <span className="player-turn-timer-text">{turnTimer.timeLeft}s</span>
-        </div>
-      )}
+        )}
+
+        {/* Bot 出牌阶段倒计时 - 覆盖在座位号上方 */}
+        {!responseTimer && !isHuman && turnTimer && turnTimer.maxTime > 0 && (
+          <div className="player-turn-timer" data-ui={`player.turn-timer:${player.id}`} title="出牌阶段倒计时">
+            <div className="player-turn-timer-track">
+              <div
+                className="player-turn-timer-bar"
+                style={{
+                  width: `${Math.min(100, Math.max(0, (turnTimer.timeLeft / turnTimer.maxTime) * 100))}%`,
+                }}
+              />
+            </div>
+            <span className="player-turn-timer-text">{turnTimer.timeLeft}s</span>
+          </div>
+        )}
+      </div>
 
       {/* 技能详情弹窗 - 双击武将牌显示 */}
       {showSkillDetail && (

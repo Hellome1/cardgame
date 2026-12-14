@@ -2813,9 +2813,9 @@ export const GameBoard: React.FC = () => {
                     x2={pos.end.x}
                     y2={pos.end.y}
                   >
-                    <stop offset="0%" stopColor="#ffe98a" stopOpacity={0.75} />
-                    <stop offset="55%" stopColor="#ffd700" stopOpacity={0.9} />
-                    <stop offset="100%" stopColor="#8a5a00" stopOpacity={1} />
+                    <stop offset="0%" stopColor="#ffe98a" stopOpacity={0.8} />
+                    <stop offset="50%" stopColor="#ffd700" stopOpacity={0.9} />
+                    <stop offset="100%" stopColor="#ff4500" stopOpacity={1} />
                   </linearGradient>
                 ))}
               </defs>
