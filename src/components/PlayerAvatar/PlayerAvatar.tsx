@@ -25,9 +25,41 @@ interface PlayerAvatarProps {
   responseTimer?: { timeLeft: number; maxTime: number } | null;  // 无懈可击响应阶段的共享计时条
   turnTimer?: { timeLeft: number; maxTime: number } | null;  // Bot 出牌阶段倒计时（武将牌下方）
   seatNumber?: number;  // 座位顺序（从 1 开始，用于牌桌顺序提示）
+  // 渲染版本令牌：引擎会原地修改玩家数据，player 引用不变；
+  // memo 通过该令牌感知游戏数据与选牌等交互状态是否已更新
+  stateVersion?: unknown;
 }
 
-export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
+// 比较计时条：父组件每次渲染都会重建对象，需按值比较
+const sameTimer = (
+  a: { timeLeft: number; maxTime: number } | null | undefined,
+  b: { timeLeft: number; maxTime: number } | null | undefined,
+): boolean => {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.timeLeft === b.timeLeft && a.maxTime === b.maxTime;
+};
+
+// onClick / setRef 每次渲染都是新函数，但它们只依赖 player.id，语义不变，故不参与比较
+const arePlayerAvatarPropsEqual = (prev: PlayerAvatarProps, next: PlayerAvatarProps): boolean => {
+  return (
+    prev.stateVersion === next.stateVersion &&
+    prev.player === next.player &&
+    prev.isCurrentTurn === next.isCurrentTurn &&
+    prev.isSelected === next.isSelected &&
+    prev.isHuman === next.isHuman &&
+    prev.showIdentity === next.showIdentity &&
+    prev.isLord === next.isLord &&
+    prev.isSelectable === next.isSelectable &&
+    prev.isUnselectable === next.isUnselectable &&
+    prev.gamePhase === next.gamePhase &&
+    prev.seatNumber === next.seatNumber &&
+    sameTimer(prev.responseTimer, next.responseTimer) &&
+    sameTimer(prev.turnTimer, next.turnTimer)
+  );
+};
+
+const PlayerAvatarComponent: React.FC<PlayerAvatarProps> = ({
   player,
   isCurrentTurn,
   isSelected,
@@ -391,3 +423,6 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
     </div>
   );
 };
+
+// 玩家武将牌：避免牌桌每秒计时等无关更新导致整块重渲染
+export const PlayerAvatar = React.memo(PlayerAvatarComponent, arePlayerAvatarPropsEqual);

@@ -10,7 +10,7 @@ interface CardProps {
   showDescription?: boolean;
 }
 
-export const Card: React.FC<CardProps> = ({
+const CardComponent: React.FC<CardProps> = ({
   card,
   isSelected = false,
   isDisabled = false,
@@ -80,3 +80,6 @@ export const Card: React.FC<CardProps> = ({
     </div>
   );
 };
+
+// 卡牌数据（名称/花色/点数）不会变更，默认浅比较即可安全跳过无关重渲染
+export const Card = React.memo(CardComponent);

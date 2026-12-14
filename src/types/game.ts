@@ -174,6 +174,7 @@ export interface ResponseRequest {
   nullifyLastPlayerId?: string; // 最近打出无懈可击的玩家
   spellCardEffect?: () => void; // 锦囊牌效果（用于无懈可击抵消后执行）
   damageType?: 'normal' | 'fire' | 'thunder'; // 伤害类型
+  remainingResponses?: number; // 还需打出的响应牌数量（无双：吕布要求连续两张闪）
 }
 
 // 多目标响应队列项（用于南蛮入侵、万箭齐发等）
@@ -291,6 +292,11 @@ export interface ActionRequest {
   isResponse?: boolean; // 标记是否是响应动作（如打出闪），不触发动画
   logMessage?: string; // 用于游戏记录的日志消息
   isEffectResult?: boolean; // 标记是否是锦囊牌效果执行后的结果通知，避免重复记录日志
+  // 结构化结算标记：UI 依据字段（而非日志文案）决定牌桌展示生命周期
+  spellTargetResolvedId?: string; // 多目标锦囊中该目标的本轮结算已完成
+  spellFinished?: boolean; // 多目标锦囊整体结算完成
+  spellNullified?: boolean; // 本次结算结果为被无懈可击抵消
+  spellEffective?: boolean; // 本次结算结果为锦囊生效
   // 判定相关字段
   judgeType?: string; // 判定类型：'supply_shortage' | 'indulgence' | 'lightning'
   judgeCard?: Card; // 判定牌

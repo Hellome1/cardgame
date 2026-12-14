@@ -1,4 +1,4 @@
-import {
+﻿import {
   GameState, Player, Identity, GamePhase, Gender,
   ActionRequest, GameAction, Card, CardType, CardSuit, CardColor, BasicCardName, SpellCardName, ResponseType,
   DuelState, PendingResponse
@@ -14,6 +14,9 @@ import { DebugConfig } from '../components/DebugSetup/DebugSetup';
 import { SkillId, hasSkill } from './Skills';
 import { ReplayLogger, serializeCard } from './ReplayLogger';
 import { GAME_CONFIG } from './GameConfig';
+import { TimerManager } from './TimerManager';
+import { SPELL_EFFECTS, SpellEffectContext } from './effects/SpellEffects';
+import { TurnFlow, TurnFlowHost } from './turn/TurnFlow';
 
 // 判断是否为杀（普通杀/雷杀/火杀）
 function isAttackCardName(name: string): boolean {
@@ -38,6 +41,8 @@ export class GameEngine {
   private isPaused: boolean = false; // 游戏暂停状态
   private gameStartedFlag: boolean = false; // 游戏是否已开始
   private replay = new ReplayLogger();            // 结构化对局重放日志
+  private timers = new TimerManager();            // 统一管理引擎内的延时任务
+  private turnFlow: TurnFlow;                     // 回合流程编排
   private attacksThisTurn = 0;                    // 本回合使用/打出的杀数量（克己用）
   private lijianUsedThisTurn = false;             // 本回合是否已发动离间
   private damageDepth = 0;                        // 伤害递归深度（防止技能连锁无限递归）
@@ -54,6 +59,8 @@ export class GameEngine {
     // 初始化空游戏状态，不创建牌堆和玩家
     this.state = this.createEmptyGameState();
     this.aiPlayer = new AIPlayer(this);
+    // 回合流程编排（开始/判定/摸牌/出牌/弃牌/结束/换人）拆分到 TurnFlow
+    this.turnFlow = new TurnFlow(this.createTurnFlowHost());
 
     // 设置牌堆日志回调
     this.setupDeckLogCallback();
@@ -136,7 +143,7 @@ export class GameEngine {
       }
       console.log('GameEngine: 继续执行回合流程');
       // 使用 setTimeout 确保状态更新后再执行，避免阻塞
-      setTimeout(() => {
+      this.timers.set(() => {
         this.processTurn();
       }, 0);
     }
@@ -296,6 +303,18 @@ export class GameEngine {
   // 获取游戏状态
   getState(): GameState {
     return { ...this.state };
+  }
+
+  // 游戏是否已结束（用方法读取，避免 TS 对 this.state.phase 的旧收窄影响判断）
+  private isGameOver(): boolean {
+    return this.state.phase === GamePhase.GAME_OVER;
+  }
+
+  // 销毁引擎：取消所有未执行的延时任务并断开 UI 监听（重开局 / 返回主菜单时调用）
+  dispose(): void {
+    this.timers.dispose();
+    this.actionListeners = [];
+    this.aiPlayInFlight = false;
   }
 
   // 获取当前玩家
@@ -478,615 +497,28 @@ export class GameEngine {
     return gameState;
   }
 
-  // 处理回合
+  // 回合流程已拆分到 turn/TurnFlow.ts，这里只做转发
   private processTurn(): void {
-    // 检查游戏是否暂停
-    if (this.isPaused) {
-      console.log('游戏已暂停，暂停回合处理');
-      // 延迟检查，等待恢复
-      setTimeout(() => {
-        if (!this.isPaused) {
-          this.processTurn();
-        }
-      }, 500);
-      return;
-    }
-
-    const currentPlayer = this.getCurrentPlayer();
-
-    if (currentPlayer.isDead) {
-      this.nextTurn();
-      return;
-    }
-
-    console.log(`processTurn: ${currentPlayer.character.name}, 阶段: ${this.state.phase}`);
-
-    // 检查游戏是否已经结束
-    if (this.state.phase === GamePhase.GAME_OVER) {
-      console.log('游戏已结束，停止游戏流程');
-      return;
-    }
-
-    switch (this.state.phase) {
-      case GamePhase.TURN_START:
-        this.handleTurnStart();
-        break;
-      case GamePhase.JUDGMENT:
-        this.handleJudgment();
-        break;
-      case GamePhase.DRAW:
-        this.handleDraw();
-        break;
-      case GamePhase.PLAY:
-        // 如果是AI玩家，自动执行
-        if (currentPlayer.isAI) {
-          // 已有 AI 出牌循环在运行时不再启动第二个（例如暂停后恢复会再次进入这里）
-          if (this.aiPlayInFlight) {
-            console.log(`AI ${currentPlayer.character.name} 的出牌循环已在进行，忽略重复启动`);
-            break;
-          }
-          this.aiPlayInFlight = true;
-          this.handleAIPlay(currentPlayer).then(() => {
-            this.aiPlayInFlight = false;
-            // AI执行完后，根据当前阶段决定下一步
-            if (this.state.phase === GamePhase.GAME_OVER) {
-              // 游戏已结束，停止游戏流程
-              console.log('AI出牌后游戏结束，停止游戏流程');
-              return;
-            } else if (this.state.phase === GamePhase.PLAY) {
-              if (this.getCurrentPlayer().id === currentPlayer.id) {
-                // 正常结束出牌阶段，进入弃牌阶段
-                this.state.phase = GamePhase.DISCARD;
-              }
-              // 注意：若回合已切换到其他玩家，这里不再改写阶段，直接继续新回合流程
-              this.processTurn();
-            } else if (this.state.phase === GamePhase.RESPONSE) {
-              // AI使用杀后进入响应阶段，需要等待响应完成
-              console.log('AI出牌后进入响应阶段，等待响应完成...');
-              // 不自动进入下一阶段，等待响应处理
-            }
-          });
-        }
-        break;
-      case GamePhase.RESPONSE:
-        // 响应阶段：等待目标玩家响应（打出闪/杀等）
-        // 这个阶段由玩家操作或AI自动响应触发，不需要自动处理
-        console.log(`响应阶段: 等待 ${this.state.pendingResponse?.request.targetPlayerId} 响应`);
-        // 检查是否是AI目标，如果是则自动响应
-        if (this.state.pendingResponse) {
-          const pendingResponse = this.state.pendingResponse;
-          const targetPlayer = this.state.players.find(p => p.id === pendingResponse.request.targetPlayerId);
-
-          if (targetPlayer?.isAI) {
-            // 根据响应类型选择不同的AI处理方法
-            if (pendingResponse.duelState) {
-              // 决斗响应
-              this.processDuelResponse(targetPlayer);
-            } else if (pendingResponse.request.responseType === ResponseType.NULLIFY) {
-              // 无懈可击响应已在 processAINullificationResponse 中处理
-              // 这里不需要额外处理
-            } else {
-              // 普通响应（闪、杀等）
-              this.processAIResponse(targetPlayer);
-            }
-          }
-        }
-        break;
-      case GamePhase.DISCARD:
-        this.handleDiscard();
-        break;
-      case GamePhase.TURN_END:
-        this.handleTurnEnd();
-        break;
-    }
+    this.turnFlow.processTurn();
   }
 
-  // 回合开始阶段
-  private handleTurnStart(): void {
-    console.log(`回合开始: ${this.getCurrentPlayer().character.name}`);
-    this.attacksThisTurn = 0; // 重置本回合杀计数（克己/杀次数限制）
-    this.lijianUsedThisTurn = false; // 重置离间次数（每回合限一次）
-    this.state.phase = GamePhase.JUDGMENT;
-    this.processTurn();
+  private nextTurn(): void {
+    this.turnFlow.nextTurn();
   }
 
-  // 判定阶段
-  private handleJudgment(): void {
-    const player = this.getCurrentPlayer();
-    const delayedSpells = player.delayedSpells;
-
-    // 检查是否有延时锦囊牌需要判定
-    const hasDelayedSpell = delayedSpells.lightning || delayedSpells.supplyShortage || delayedSpells.indulgence;
-
-    if (!hasDelayedSpell) {
-      // 没有延时锦囊牌，直接进入摸牌阶段
-      this.state.phase = GamePhase.DRAW;
-      this.processTurn();
-      return;
-    }
-
-    // 有延时锦囊牌，进入判定流程
-    // 按照顺序处理：闪电 -> 兵粮寸断 -> 乐不思蜀
-    this.processDelayedSpells(player);
-  }
-
-  // 处理延时锦囊牌判定（带无懈可击时机）
-  private processDelayedSpells(player: Player): void {
-    const delayedSpells = player.delayedSpells;
-
-    // 处理闪电
-    if (delayedSpells.lightning) {
-      this.startDelayedSpellJudgment(player, 'lightning');
-      return;
-    }
-
-    // 处理兵粮寸断
-    if (delayedSpells.supplyShortage) {
-      this.startDelayedSpellJudgment(player, 'supply_shortage');
-      return;
-    }
-
-    // 处理乐不思蜀
-    if (delayedSpells.indulgence) {
-      this.startDelayedSpellJudgment(player, 'indulgence');
-      return;
-    }
-
-    // 所有延时锦囊牌处理完毕，进入摸牌阶段
-    this.state.phase = GamePhase.DRAW;
-    this.processTurn();
-  }
-
-  // 开始延时锦囊牌判定（给无懈可击时机）
-  private startDelayedSpellJudgment(player: Player, spellType: 'lightning' | 'supply_shortage' | 'indulgence'): void {
-    const spellNames: Record<string, string> = {
-      'lightning': '闪电',
-      'supply_shortage': '兵粮寸断',
-      'indulgence': '乐不思蜀',
-    };
-    const spellName = spellNames[spellType];
-
-    console.log(`${player.character.name} 的判定阶段：【${spellName}】即将判定，等待无懈可击...`);
-
-    // 创建判定执行函数
-    const judgeEffect = () => {
-      this.executeDelayedSpellJudgment(player, spellType);
-    };
-
-    // 创建响应请求，给场上玩家打出无懈可击的机会
-    this.state.pendingResponse = {
-      request: {
-        targetPlayerId: player.id, // 延时锦囊牌的目标玩家（即当前判定玩家）
-        sourcePlayerId: player.id,
-        cardName: spellName,
-        responseCardName: SpellCardName.NULLIFICATION,
-        damage: 0,
-        responseType: ResponseType.NULLIFY,
-        spellCardEffect: judgeEffect,
-      },
-      resolved: false,
-      result: false,
-    };
-
-    // 进入响应阶段
-    this.state.phase = GamePhase.RESPONSE;
-
-    // 检查是否有AI可以打出无懈可击
-    const hasDelayedSpell = spellType === 'lightning' ? player.delayedSpells.lightning :
-      spellType === 'supply_shortage' ? player.delayedSpells.supplyShortage :
-        player.delayedSpells.indulgence;
-    if (hasDelayedSpell) {
-      this.processAINullificationResponseForDelayedSpell(player, spellName, judgeEffect);
-    } else {
-      // 没有对应的延时锦囊牌，直接执行判定
-      judgeEffect();
-    }
-  }
-
-  // 执行延时锦囊牌判定（无懈可击响应后调用）
-  private executeDelayedSpellJudgment(player: Player, spellType: 'lightning' | 'supply_shortage' | 'indulgence'): void {
-    let shouldSkipToNext = false;
-
-    switch (spellType) {
-      case 'lightning':
-        if (player.delayedSpells.lightning) {
-          console.log(`${player.character.name} 的判定阶段：【闪电】判定`);
-          this.judgeLightning(player);
-        }
-        break;
-      case 'supply_shortage':
-        if (player.delayedSpells.supplyShortage) {
-          console.log(`${player.character.name} 的判定阶段：【兵粮寸断】判定`);
-          const success = this.judgeSupplyShortage(player);
-          if (success) {
-            // 判定成功，跳过摸牌阶段
-            console.log(`${player.character.name} 跳过摸牌阶段`);
-            this.state.phase = GamePhase.PLAY;
-            this.processTurn();
-            return;
-          }
-        }
-        break;
-      case 'indulgence':
-        if (player.delayedSpells.indulgence) {
-          console.log(`${player.character.name} 的判定阶段：【乐不思蜀】判定`);
-          const success = this.judgeIndulgence(player);
-          if (success) {
-            // 判定成功，跳过出牌阶段
-            console.log(`${player.character.name} 跳过出牌阶段`);
-            // 直接进入弃牌阶段
-            this.handleDiscard();
-            return;
-          }
-        }
-        break;
-    }
-
-    // 继续处理下一个延时锦囊牌
-    this.processDelayedSpells(player);
-  }
-
-  // AI无懈可击响应（用于延时锦囊牌判定前）
-  private processAINullificationResponseForDelayedSpell(
-    targetPlayer: Player,
-    spellName: string,
-    judgeEffect: () => void
-  ): void {
-    // 检查所有AI玩家是否有无懈可击（排除延时锦囊牌的目标玩家自己）
-    const otherPlayers = this.state.players.filter(p =>
-      p.id !== targetPlayer.id && !p.isDead && p.isAI
-    );
-
-    // 检查是否有AI玩家有无懈可击
-    const playersWithNullification = otherPlayers.filter(player =>
-      player.handCards.some(c => c.name === SpellCardName.NULLIFICATION)
-    );
-
-    // 如果没有AI玩家有无懈可击，立即执行判定
-    if (playersWithNullification.length === 0) {
-      console.log(`没有AI玩家有无懈可击，【${spellName}】判定立即进行`);
-      judgeEffect();
-      return;
-    }
-
-    // 延迟一下让AI决定是否使用无懈可击
-    setTimeout(() => {
-      const currentPending = this.state.pendingResponse;
-      if (!currentPending || currentPending.resolved) return;
-      if (currentPending.request.responseType !== ResponseType.NULLIFY) return;
-
-      // 按血量排序（血量低的优先）
-      const sortedPlayers = [...playersWithNullification].sort((a, b) => a.character.hp - b.character.hp);
-
-      for (const player of sortedPlayers) {
-        const nullificationCard = player.handCards.find(
-          c => c.name === SpellCardName.NULLIFICATION
-        );
-        if (!nullificationCard) continue;
-
-        // 判断是否使用无懈可击（保护目标玩家）
-        const shouldUse = this.shouldUseNullificationForDelayedSpell(player, targetPlayer, spellName);
-
-        if (shouldUse) {
-          console.log(`AI ${player.character.name} 打出【无懈可击】抵消【${spellName}】`);
-          this.respondToNullification(player.id, nullificationCard.id);
-          return;
-        }
-      }
-
-      // 没有AI打出无懈可击，执行判定
-      console.log(`没有AI使用无懈可击，【${spellName}】判定进行`);
-      judgeEffect();
-    }, GAME_CONFIG.AI.RESPONSE_DELAY);
-  }
-
-  // 判断是否应对延时锦囊牌使用无懈可击
-  private shouldUseNullificationForDelayedSpell(player: Player, targetPlayer: Player, spellName: string): boolean {
-    // 判断是否为盟友
-    const isAlly = (identity1: Identity, identity2: Identity): boolean => {
-      if ((identity1 === Identity.LORD || identity1 === Identity.LOYALIST) &&
-        (identity2 === Identity.LORD || identity2 === Identity.LOYALIST)) {
-        return true;
-      }
-      if (identity1 === Identity.REBEL && identity2 === Identity.REBEL) {
-        return true;
-      }
-      return false;
-    };
-
-    const targetIsAlly = isAlly(player.identity, targetPlayer.identity);
-
-    // 根据延时锦囊牌类型和盟友关系决定是否使用无懈可击
-    switch (spellName) {
-      case '闪电':
-        // 闪电：通常不使用无懈可击，因为可能转移到自己身上
-        return false;
-      case '兵粮寸断':
-        // 兵粮寸断：对盟友使用无懈可击保护
-        return targetIsAlly;
-      case '乐不思蜀':
-        // 乐不思蜀：对盟友使用无懈可击保护
-        return targetIsAlly;
-      default:
-        return false;
-    }
-  }
-
-  // 判定乐不思蜀
-  private judgeIndulgence(player: Player): boolean {
-    const card = player.delayedSpells.indulgence;
-    if (!card) return false;
-
-    // 进行判定
-    const judgeResult = this.performJudgment(player, JudgmentType.INDULGENCE);
-    if (!judgeResult) return false;
-
-    // 将乐不思蜀放入弃牌堆
-    this.state.discardPile.push(card);
-    player.delayedSpells.indulgence = undefined;
-
-    if (judgeResult.isEffective) {
-      console.log(`【乐不思蜀】生效！${player.character.name} 跳过出牌阶段`);
-    } else {
-      console.log(`【乐不思蜀】未生效（红桃）`);
-    }
-
-    return judgeResult.isEffective;
-  }
-
-  // 判定兵粮寸断
-  private judgeSupplyShortage(player: Player): boolean {
-    const card = player.delayedSpells.supplyShortage;
-    if (!card) return false;
-
-    // 进行判定
-    const judgeResult = this.performJudgment(player, JudgmentType.SUPPLY_SHORTAGE);
-    if (!judgeResult) return false;
-
-    // 将兵粮寸断放入弃牌堆
-    this.state.discardPile.push(card);
-    player.delayedSpells.supplyShortage = undefined;
-
-    if (judgeResult.isEffective) {
-      console.log(`【兵粮寸断】生效！${player.character.name} 跳过摸牌阶段`);
-    } else {
-      console.log(`【兵粮寸断】未生效（梅花）`);
-    }
-
-    return judgeResult.isEffective;
-  }
-
-  // 判定闪电
-  private judgeLightning(player: Player): void {
-    const card = player.delayedSpells.lightning;
-    if (!card) return;
-
-    // 进行判定
-    const judgeResult = this.performJudgment(player, JudgmentType.LIGHTNING);
-    if (!judgeResult) return;
-
-    if (judgeResult.isEffective) {
-      console.log(`【闪电】生效！${player.character.name} 受到3点雷电伤害`);
-      // 将闪电放入弃牌堆
-      this.state.discardPile.push(card);
-      player.delayedSpells.lightning = undefined;
-      // 造成3点雷电伤害
-      this.dealDamage(player.id, player.id, 3);
-    } else {
-      console.log(`【闪电】未生效，移动到下家`);
-      // 将闪电移动到下家
-      player.delayedSpells.lightning = undefined;
-      const nextPlayerIndex = (this.state.currentPlayerIndex + 1) % this.state.players.length;
-      const nextPlayer = this.state.players[nextPlayerIndex];
-      nextPlayer.delayedSpells.lightning = card;
-      console.log(`【闪电】移动到 ${nextPlayer.character.name} 的判定区`);
-    }
-  }
-
-  /**
-   * 执行通用判定
-   * @param player 进行判定的玩家
-   * @param judgeType 判定类型
-   * @returns 判定结果，如果牌堆已空则返回 null
-   */
-  private performJudgment(player: Player, judgeType: JudgmentType): JudgmentResult | null {
-    // 从牌堆顶摸一张判定牌
-    const drawResult = this.cardManager.draw(this.state.deck, 1);
-    if (drawResult.cards.length === 0) {
-      console.log('牌堆已空，无法判定');
-      return null;
-    }
-
-    const judgeCard = drawResult.cards[0];
-    this.state.deck = drawResult.remaining;
-
-    // 使用 JudgmentManager 执行判定逻辑
-    const judgmentResult = JudgmentManager.executeJudgment({
-      player,
-      judgeType,
-      judgeCard,
-    });
-
-    console.log(judgmentResult.message);
-
-    // 通知前端显示判定动画
-    this.actionListeners.forEach(listener => listener({
-      action: GameAction.JUDGE,
-      playerId: player.id,
-      cardId: judgeCard.id,
-      cardName: judgeCard.name,
-      judgeType: judgeType,
-      judgeCard: judgeCard,
-      isEffective: judgmentResult.isEffective,
-      logMessage: judgmentResult.message,
-    }));
-
-    // 将判定牌放入弃牌堆
-    this.state.discardPile.push(judgeCard);
-
-    return judgmentResult;
-  }
-
-  // 摸牌阶段
-  private handleDraw(): void {
-    const player = this.getCurrentPlayer();
-
-    // 突袭（张辽）：摸牌阶段可以改为获得两名其他玩家各一张手牌（自动选择手牌最多的玩家）
-    if (this.executeTuxiIfApplicable(player)) {
-      this.state.phase = GamePhase.PLAY;
-      this.processTurn();
-      return;
-    }
-
-    // 英姿（周瑜）：摸牌阶段多摸一张
-    const baseDrawCount = 2 + (hasSkill(player, SkillId.YINGZI) ? 1 : 0);
-    if (hasSkill(player, SkillId.YINGZI)) {
-      const logMessage = `${player.character.name} 发动【英姿】，摸牌阶段多摸一张牌`;
-      console.log(logMessage);
-      this.actionListeners.forEach(listener => listener({
-        action: GameAction.USE_SKILL,
-        playerId: player.id,
-        skillId: SkillId.YINGZI,
-        logMessage,
-      }));
-      this.replay.log('skill', { playerId: player.id, skillId: SkillId.YINGZI, effect: 'draw+1' });
-    }
-
-    // 检查牌堆是否足够，不够则从弃牌堆重新洗牌
-    if (this.state.deck.length < baseDrawCount) {
-      this.reshuffleDiscardPile();
-    }
-
-    const drawCount = Math.min(baseDrawCount, this.state.deck.length);
-    const drawResult = this.cardManager.draw(this.state.deck, drawCount);
-
-    player.handCards.push(...drawResult.cards);
-    this.state.deck = drawResult.remaining;
-
-    // 打印摸到的牌的具体信息
-    const cardNames = drawResult.cards.map(c => `【${c.name}】`).join('、');
-    console.log(`${player.character.name} 摸了 ${drawResult.cards.length} 张牌: ${cardNames}，当前手牌: ${player.handCards.length}`);
-
-    // 记录牌堆变化（摸牌是减少牌堆，变化的牌是摸到的牌）
-    // 确保 changedCards 是纯数组
-    const changedCards = drawResult.cards ? [...drawResult.cards] : [];
-    this.saveDeckState(`${player.character.name}摸牌`, changedCards);
-
-    // 记录回放事件
-    this.replay.log('draw', {
-      playerId: player.id,
-      cards: drawResult.cards.map(serializeCard),
-      count: drawResult.cards.length,
-    });
-
-    this.state.phase = GamePhase.PLAY;
-    // 继续执行下一阶段
-    this.processTurn();
-  }
-
-  // 突袭（张辽）：摸牌阶段改为获得其他玩家手牌，不足两张的部分正常摸牌
-  private executeTuxiIfApplicable(player: Player): boolean {
-    if (!hasSkill(player, SkillId.TUXI)) return false;
-
-    // 选择手牌最多的其他存活玩家（自动简化策略，对人类与AI一致）
-    const candidates = this.state.players
-      .filter(p => p.id !== player.id && !p.isDead && p.handCards.length > 0)
-      .sort((a, b) => b.handCards.length - a.handCards.length);
-
-    if (candidates.length === 0) {
-      // 没有可获得的牌，正常摸牌
-      return false;
-    }
-
-    console.log(`${player.character.name} 发动【突袭】，改为获得其他玩家的手牌`);
-    const stealCount = Math.min(2, candidates.length);
-    const stolenDetails: string[] = [];
-
-    for (let i = 0; i < stealCount; i++) {
-      const victim = candidates[i];
-      const cardIndex = Math.floor(Math.random() * victim.handCards.length);
-      const stolenCard = victim.handCards.splice(cardIndex, 1)[0];
-      // 生成新的唯一ID，避免与原牌重复（与顺手牵羊一致）
-      const newCard = { ...stolenCard, id: GameEngine.generateUniqueCardId() };
-      player.handCards.push(newCard);
-      stolenDetails.push(`${victim.character.name}的【${stolenCard.suit}${stolenCard.number} ${stolenCard.name}】`);
-      this.replay.log('skill', {
-        playerId: player.id,
-        skillId: SkillId.TUXI,
-        fromPlayerId: victim.id,
-        card: serializeCard(stolenCard),
-      });
-    }
-
-    const logMessage = `${player.character.name} 发动【突袭】，获得了${stolenDetails.join('、')}`;
-    this.actionListeners.forEach(listener => listener({
-      action: GameAction.USE_SKILL,
-      playerId: player.id,
-      skillId: SkillId.TUXI,
-      logMessage,
-    }));
-
-    // 不足两张的部分正常摸牌补足
-    const remainingDraw = 2 - stealCount;
-    if (remainingDraw > 0) {
-      if (this.state.deck.length < remainingDraw) {
-        this.reshuffleDiscardPile();
-      }
-      const drawResult = this.cardManager.draw(this.state.deck, Math.min(remainingDraw, this.state.deck.length));
-      player.handCards.push(...drawResult.cards);
-      this.state.deck = drawResult.remaining;
-      this.saveDeckState(`${player.character.name}突袭补摸牌`, [...drawResult.cards]);
-      this.replay.log('draw', {
-        playerId: player.id,
-        cards: drawResult.cards.map(serializeCard),
-        count: drawResult.cards.length,
-      });
-    }
-
-    return true;
-  }
-
-  // 从弃牌堆重新洗牌到牌堆
+  // 以下能力仍被引擎其它模块调用，转发到 TurnFlow
   private reshuffleDiscardPile(): void {
-    const discardCount = this.state.discardPile.length;
-    if (discardCount === 0) {
-      console.log('牌堆和弃牌堆都为空，无法摸牌');
-      return;
-    }
-
-    console.log(`牌堆不足，从弃牌堆重新洗牌 (${discardCount} 张)`);
-
-    // 将弃牌堆洗牌后加入牌堆
-    const shuffled = this.cardManager.shuffle(this.state.discardPile);
-    this.state.deck.push(...shuffled);
-    this.state.discardPile = [];
-
-    console.log(`重新洗牌完成，牌堆现在有 ${this.state.deck.length} 张牌`);
-
-    // 记录牌堆和弃牌堆变化
-    this.saveDeckState('重新洗牌');
-    this.saveDiscardPileState('重新洗牌');
-
-    // 记录洗牌后的新牌堆顺序（复现对局的关键事件）
-    this.replay.log('reshuffle', {
-      deckOrder: this.state.deck.map(serializeCard),
-      deckCount: this.state.deck.length,
-    });
+    this.turnFlow.reshuffleDiscardPile();
   }
 
-  // 处理AI出牌
-  private async handleAIPlay(player: Player): Promise<void> {
-    console.log(`开始执行 AI ${player.character.name} 的回合`);
-    try {
-      await this.aiPlayer.playTurn(player);
-    } finally {
-      // 本次出牌结束后清除时间上限，后续回合不再受限
-      this.aiPlayBudgetMs = null;
-      this.aiPlayDeadline = null;
-      this.aiPlayInFlight = false;
-    }
-    console.log(`AI ${player.character.name} 的回合执行完成`);
+  private performJudgment(player: Player, judgeType: JudgmentType): JudgmentResult | null {
+    return this.turnFlow.performJudgment(player, judgeType);
   }
+
+  private processDelayedSpells(player: Player): void {
+    this.turnFlow.processDelayedSpells(player);
+  }
+
 
   // 出牌阶段（asCardName：技能转换出牌，如武圣将红色牌当【杀】使用）
   playCard(playerId: string, cardId: string, targetIds?: string[], asCardName?: string): boolean {
@@ -1434,7 +866,7 @@ export class GameEngine {
           if (EquipmentManager.canTriggerBaGua(target)) {
             console.log(`${target.character.name} 装备【八卦阵】，触发判定`);
             // 延迟一点触发，让玩家看到判定过程
-            setTimeout(() => {
+            this.timers.set(() => {
               this.triggerBaGuaJudgment(target);
             }, 500);
           }
@@ -1632,7 +1064,7 @@ export class GameEngine {
       this.processAIResponse(target);
     } else if (responseType === ResponseType.DODGE && EquipmentManager.canTriggerBaGua(target)) {
       console.log(`${target.character.name} 装备【八卦阵】，触发判定`);
-      setTimeout(() => {
+      this.timers.set(() => {
         this.triggerBaGuaJudgment(target);
       }, 500);
     }
@@ -1683,7 +1115,7 @@ export class GameEngine {
     console.log(`【${spellState.card.name}】下一个目标: ${nextTarget.character.name}，等待无懈可击响应...`);
 
     const source = this.state.players.find(p => p.id === spellState.sourcePlayerId);
-    setTimeout(() => {
+    this.timers.set(() => {
       if (this.state.pendingResponse !== pendingResponse || pendingResponse.resolved) return;
       this.processAINullificationResponse(source ?? nextTarget, spellState.card);
     }, GAME_CONFIG.AI.ACTION_DELAY);
@@ -1709,6 +1141,8 @@ export class GameEngine {
           cardName: SpellCardName.NULLIFICATION,
           targetIds: [target.id],
           isResponse: true,
+          spellNullified: true,
+          spellTargetResolvedId: target.id,
           logMessage,
         }));
 
@@ -1741,6 +1175,7 @@ export class GameEngine {
       cardName,
       targetIds: [],
       isResponse: false,
+      spellFinished: true,
       logMessage: `【${cardName}】结算完成`,
     }));
 
@@ -1826,6 +1261,8 @@ export class GameEngine {
           cardName: SpellCardName.NULLIFICATION,
           targetIds: [target.id],
           isResponse: true,
+          spellNullified: true,
+          spellTargetResolvedId: target.id,
           logMessage,
         }));
       } else {
@@ -1841,6 +1278,7 @@ export class GameEngine {
           cardName: SpellCardName.IRON_CHAIN,
           targetIds: [target.id],
           isEffectResult: true,
+          spellTargetResolvedId: target.id,
           logMessage: `${target.character.name} ${resultText}`,
         }));
       }
@@ -1851,7 +1289,7 @@ export class GameEngine {
     if (chainState.currentIndex < chainState.targetIds.length) {
       // 间隔后再进入下一个目标的无懈可击响应阶段
       const nextTargetId = chainState.targetIds[chainState.currentIndex];
-      setTimeout(() => {
+      this.timers.set(() => {
         if (this.state.pendingResponse !== pendingResponse || pendingResponse.resolved) return;
         const nextTarget = this.state.players.find(p => p.id === nextTargetId);
         if (!nextTarget) return;
@@ -1900,6 +1338,7 @@ export class GameEngine {
       cardName: SpellCardName.IRON_CHAIN,
       targetIds: [],
       isEffectResult: true,
+      spellFinished: true,
       logMessage: summary,
     }));
 
@@ -1910,476 +1349,65 @@ export class GameEngine {
   }
 
   // 实际执行锦囊牌效果（在无懈可击响应后调用）
+  // 执行锦囊牌效果：按牌名查注册表（具体规则见 effects/SpellEffects.ts）
   private executeSpellEffect(player: Player, card: Card, targets: Player[]): boolean {
-    switch (card.name) {
-      case SpellCardName.DUEL:
-        // 决斗：与目标拼杀，由目标先出杀
-        if (targets.length === 0) return false;
-        const duelTarget = targets[0];
-        if (duelTarget.isDead) return false;
-
-        // 通知前端显示决斗牌，并触发使用者→目标的连线动画
-        this.actionListeners.forEach(listener => listener({
-          action: GameAction.PLAY_CARD,
-          playerId: player.id,
-          cardId: card.id,
-          cardName: card.name,
-          targetIds: [duelTarget.id],
-          logMessage: `${player.character.name} 对 ${duelTarget.character.name} 使用了【决斗】`,
-          isEffectResult: true,
-        }));
-
-        // 启动决斗流程，目标先出杀
-        this.startDuel(player, duelTarget);
-        return true;
-
-      case SpellCardName.FIRE_ATTACK:
-        // 火攻：目标展示一张手牌，使用者可弃置一张同花色手牌对其造成1点火焰伤害
-        if (targets.length === 0) return false;
-        const fireTarget = targets[0];
-        if (fireTarget.isDead) return false;
-
-        // 检查目标是否有手牌
-        if (fireTarget.handCards.length === 0) {
-          console.log(`${fireTarget.character.name} 没有手牌，火攻无效`);
-          return false;
-        }
-
-        // 处理自己火攻自己的特殊情况
-        const isSelfFireAttack = player.id === fireTarget.id;
-
-        // 进入火攻第一阶段：等待目标选择展示牌
-        this.state.phase = GamePhase.RESPONSE;
-        this.state.pendingResponse = {
-          request: {
-            targetPlayerId: fireTarget.id,  // 目标需要响应（选择展示牌）
-            sourcePlayerId: player.id,
-            cardName: '火攻',
-            responseCardName: isSelfFireAttack ? '选择一张手牌展示（对自己使用）' : '选择一张手牌展示',
-            damage: 0,
-            responseType: ResponseType.FIRE_ATTACK,
-          },
-          resolved: false,
-          result: false,
-          fireAttackState: {
-            sourceId: player.id,
-            targetId: fireTarget.id,
-            waitingForTarget: true,  // 标记正在等待目标选择
-            isSelfFireAttack,  // 标记是否是自己火攻自己
-          },
-        };
-
-        // 通知前端进入火攻选择阶段
-        const logMessage = isSelfFireAttack
-          ? `${player.character.name} 对自己使用了【火攻】，请选择一张手牌展示`
-          : `${player.character.name} 对 ${fireTarget.character.name} 使用了【火攻】，等待 ${fireTarget.character.name} 选择一张手牌展示`;
-
-        this.actionListeners.forEach(listener => listener({
-          action: GameAction.PLAY_CARD,
-          playerId: player.id,
-          cardId: card.id,
-          cardName: card.name,
-          targetIds: [fireTarget.id],
-          logMessage,
-          isEffectResult: true,
-        } as ActionRequest));
-
-        // 如果是AI目标，自动选择一张手牌展示
-        // 自己火攻自己时，如果是AI则自动选择，如果是人类玩家则等待手动选择
-        if (fireTarget.isAI) {
-          this.processAIFireAttackTargetSelect(fireTarget);
-        }
-
-        return true;
-
-      case SpellCardName.STEAL:
-        // 顺手牵羊：获得目标一张牌（距离限制为1）
-        if (targets.length === 0) return false;
-        const stealTarget = targets[0];
-        if (stealTarget.isDead) return false;
-
-        // 谦逊（陆逊）：不能成为顺手牵羊的目标
-        if (hasSkill(stealTarget, SkillId.QIANXUN)) {
-          console.log(`${stealTarget.character.name} 发动【谦逊】，不能成为【顺手牵羊】的目标`);
-          return false;
-        }
-
-        // 检查距离限制（顺手牵羊距离为1）
-        const stealDistance = DistanceCalculator.calculateDistance(player, stealTarget, this.state.players);
-        if (stealDistance > 1) {
-          console.log(`${player.character.name} 无法对 ${stealTarget.character.name} 使用顺手牵羊，距离太远（距离: ${stealDistance}）`);
-          return false;
-        }
-
-        // 获取目标所有可偷的牌（手牌 + 装备区）
-        const availableCards: { type: 'hand' | 'equipment', key?: string, card: Card }[] = [];
-
-        // 添加手牌
-        stealTarget.handCards.forEach(card => {
-          availableCards.push({ type: 'hand', card });
-        });
-
-        // 添加装备区的牌
-        if (stealTarget.equipment.weapon) {
-          availableCards.push({ type: 'equipment', key: 'weapon', card: stealTarget.equipment.weapon });
-        }
-        if (stealTarget.equipment.armor) {
-          availableCards.push({ type: 'equipment', key: 'armor', card: stealTarget.equipment.armor });
-        }
-        if (stealTarget.equipment.horsePlus) {
-          availableCards.push({ type: 'equipment', key: 'horsePlus', card: stealTarget.equipment.horsePlus });
-        }
-        if (stealTarget.equipment.horseMinus) {
-          availableCards.push({ type: 'equipment', key: 'horseMinus', card: stealTarget.equipment.horseMinus });
-        }
-
-        if (availableCards.length === 0) {
-          console.log(`${stealTarget.character.name} 没有可以偷的牌`);
-          return false;
-        }
-
-        // 随机选择一张牌
-        const randomIndex = Math.floor(Math.random() * availableCards.length);
-        const stolenItem = availableCards[randomIndex];
-
-        if (stolenItem.type === 'hand') {
-          // 从手牌中移除
-          const cardIndex = stealTarget.handCards.findIndex(c => c.id === stolenItem.card.id);
-          if (cardIndex !== -1) {
-            stealTarget.handCards.splice(cardIndex, 1);
-          }
-        } else if (stolenItem.type === 'equipment' && stolenItem.key) {
-          // 从装备区移除
-          stealTarget.equipment[stolenItem.key as keyof Player['equipment']] = undefined;
-        }
-
-        // 给偷来的卡牌生成新的唯一ID，避免重复key问题
-        const stolenCard = {
-          ...stolenItem.card,
-          id: GameEngine.generateUniqueCardId(),
-        };
-
-        // 加入自己的手牌
-        player.handCards.push(stolenCard);
-        const cardSource = stolenItem.type === 'hand' ? '手牌' : '装备区';
-        console.log(`${player.character.name} 从 ${stealTarget.character.name} 的${cardSource}获得了【${stolenCard.suit}${stolenCard.number} ${stolenCard.name}】`);
-
-        // 通知前端显示详细日志（标记为效果结果，避免重复记录）
-        this.actionListeners.forEach(listener => listener({
-          action: GameAction.PLAY_CARD,
-          playerId: player.id,
-          cardId: card.id,
-          cardName: card.name,
-          targetIds: [stealTarget.id],
-          logMessage: `${player.character.name} 对 ${stealTarget.character.name} 使用了【顺手牵羊】，从${cardSource}获得了【${stolenCard.suit}${stolenCard.number} ${stolenCard.name}】`,
-          isEffectResult: true,
-        }));
-
-        // 顺手牵羊只是转移牌，不影响牌堆和弃牌堆数量，不记录
-        return true;
-
-      case SpellCardName.DISMANTLE:
-        // 过河拆桥：弃置目标一张牌
-        if (targets.length === 0) return false;
-        const dismantleTarget = targets[0];
-        if (dismantleTarget.isDead) return false;
-
-        // 获取目标所有可弃置的牌（手牌 + 装备区）
-        const dismantleCards: { type: 'hand' | 'equipment', key?: string, card: Card }[] = [];
-
-        // 添加手牌
-        dismantleTarget.handCards.forEach(card => {
-          dismantleCards.push({ type: 'hand', card });
-        });
-
-        // 添加装备区的牌
-        if (dismantleTarget.equipment.weapon) {
-          dismantleCards.push({ type: 'equipment', key: 'weapon', card: dismantleTarget.equipment.weapon });
-        }
-        if (dismantleTarget.equipment.armor) {
-          dismantleCards.push({ type: 'equipment', key: 'armor', card: dismantleTarget.equipment.armor });
-        }
-        if (dismantleTarget.equipment.horsePlus) {
-          dismantleCards.push({ type: 'equipment', key: 'horsePlus', card: dismantleTarget.equipment.horsePlus });
-        }
-        if (dismantleTarget.equipment.horseMinus) {
-          dismantleCards.push({ type: 'equipment', key: 'horseMinus', card: dismantleTarget.equipment.horseMinus });
-        }
-
-        if (dismantleCards.length === 0) {
-          console.log(`${dismantleTarget.character.name} 没有可以弃置的牌`);
-          return false;
-        }
-
-        // 随机选择一张牌弃置
-        const dismantleIndex = Math.floor(Math.random() * dismantleCards.length);
-        const dismantleItem = dismantleCards[dismantleIndex];
-
-        if (dismantleItem.type === 'hand') {
-          // 从手牌中移除
-          const cardIndex = dismantleTarget.handCards.findIndex(c => c.id === dismantleItem.card.id);
-          if (cardIndex !== -1) {
-            dismantleTarget.handCards.splice(cardIndex, 1);
-          }
-        } else if (dismantleItem.type === 'equipment' && dismantleItem.key) {
-          // 从装备区移除
-          dismantleTarget.equipment[dismantleItem.key as keyof Player['equipment']] = undefined;
-          // 枭姬（孙尚香）：失去装备区里的一张牌后摸两张牌
-          this.triggerXiaoJi(dismantleTarget, '装备被过河拆桥');
-        }
-
-        // 放入弃牌堆
-        this.state.discardPile.push(dismantleItem.card);
-        const dismantleCardSource = dismantleItem.type === 'hand' ? '手牌' : '装备区';
-        console.log(`${player.character.name} 弃置了 ${dismantleTarget.character.name} ${dismantleCardSource}中的【${dismantleItem.card.suit}${dismantleItem.card.number} ${dismantleItem.card.name}】`);
-
-        // 记录弃牌堆变化
-        this.saveDiscardPileState(`${player.character.name}过河拆桥`, [dismantleItem.card]);
-
-        // 通知前端显示详细日志（标记为效果结果，避免重复记录）
-        this.actionListeners.forEach(listener => listener({
-          action: GameAction.PLAY_CARD,
-          playerId: player.id,
-          cardId: card.id,
-          cardName: card.name,
-          targetIds: [dismantleTarget.id],
-          logMessage: `${player.character.name} 对 ${dismantleTarget.character.name} 使用了【过河拆桥】，弃置了${dismantleCardSource}中的【${dismantleItem.card.suit}${dismantleItem.card.number} ${dismantleItem.card.name}】`,
-          isEffectResult: true,
-        }));
-
-        return true;
-
-      case SpellCardName.PEACH_GARDEN:
-        // 桃园结义：所有角色回复1点体力
-        const healedPlayers = this.state.players.filter(p => !p.isDead && p.character.hp < p.character.maxHp);
-        const healedNames = healedPlayers.map(p => p.character.name).join('、');
-
-        this.state.players.forEach(p => {
-          if (!p.isDead && p.character.hp < p.character.maxHp) {
-            this.heal(p.id, 1);
-          }
-        });
-
-        // 通知前端显示详细日志（标记为效果结果，避免重复记录）
-        const peachGardenLog = healedNames
-          ? `${player.character.name} 使用了【桃园结义】，${healedNames} 回复了1点体力`
-          : `${player.character.name} 使用了【桃园结义】，但所有角色体力已满`;
-
-        this.actionListeners.forEach(listener => listener({
-          action: GameAction.PLAY_CARD,
-          playerId: player.id,
-          cardId: card.id,
-          cardName: card.name,
-          logMessage: peachGardenLog,
-          isEffectResult: true,
-        }));
-
-        return true;
-
-      case SpellCardName.ARCHERY:
-        // 万箭齐发：已在startMultiTargetResponse中处理
-        return true;
-
-      case SpellCardName.SAVAGE:
-        // 南蛮入侵：已在startMultiTargetResponse中处理
-        return true;
-
-      case SpellCardName.DRAW_TWO:
-        // 无中生有：摸两张牌
-        const { cards } = this.cardManager.draw(this.state.deck, 2);
-        player.handCards.push(...cards);
-        this.state.deck = this.state.deck.slice(2);
-
-        // 构建摸到牌的描述
-        const drawnCardsDesc = cards.map(c => `【${c.suit}${c.number} ${c.name}】`).join('、');
-        console.log(`${player.character.name} 摸了 ${cards.length} 张牌：${drawnCardsDesc}`);
-
-        // 通知前端显示详细日志（标记为效果结果，避免重复记录）
-        this.actionListeners.forEach(listener => listener({
-          action: GameAction.PLAY_CARD,
-          playerId: player.id,
-          cardId: card.id,
-          cardName: card.name,
-          logMessage: `${player.character.name} 使用了【无中生有】，摸到了${drawnCardsDesc}`,
-          isEffectResult: true,
-        }));
-
-        // 记录牌堆变化
-        this.saveDeckState(`${player.character.name}无中生有`, cards);
-        return true;
-
-      case SpellCardName.INDULGENCE:
-        // 乐不思蜀：置于目标判定区
-        if (targets.length === 0) return false;
-        const indulgenceTarget = targets[0];
-        if (indulgenceTarget.isDead) return false;
-
-        // 谦逊（陆逊）：不能成为乐不思蜀的目标
-        if (hasSkill(indulgenceTarget, SkillId.QIANXUN)) {
-          console.log(`${indulgenceTarget.character.name} 发动【谦逊】，不能成为【乐不思蜀】的目标`);
-          return false;
-        }
-
-        if (indulgenceTarget.delayedSpells.indulgence) {
-          console.log(`${indulgenceTarget.character.name} 已经有【乐不思蜀】了`);
-          return false;
-        }
-
-        indulgenceTarget.delayedSpells.indulgence = card;
-        console.log(`${player.character.name} 对 ${indulgenceTarget.character.name} 使用了【乐不思蜀】`);
-
-        this.actionListeners.forEach(listener => listener({
-          action: GameAction.PLAY_CARD,
-          playerId: player.id,
-          cardId: card.id,
-          cardName: card.name,
-          targetIds: [indulgenceTarget.id],
-          logMessage: `${player.character.name} 对 ${indulgenceTarget.character.name} 使用了【乐不思蜀】`,
-          isEffectResult: true,
-        }));
-        return true;
-
-      case SpellCardName.SUPPLY_SHORTAGE:
-        // 兵粮寸断：置于目标判定区
-        // 延时锦囊牌在使用时直接放置到判定区，不需要无懈可击响应
-        // 无懈可击的时机是在判定阶段开始前
-        if (targets.length === 0) return false;
-        const shortageTarget = targets[0];
-        if (shortageTarget.isDead) return false;
-        if (shortageTarget.delayedSpells.supplyShortage) {
-          console.log(`${shortageTarget.character.name} 已经有【兵粮寸断】了`);
-          return false;
-        }
-
-        shortageTarget.delayedSpells.supplyShortage = card;
-        console.log(`${player.character.name} 对 ${shortageTarget.character.name} 使用了【兵粮寸断】`);
-
-        this.actionListeners.forEach(listener => listener({
-          action: GameAction.PLAY_CARD,
-          playerId: player.id,
-          cardId: card.id,
-          cardName: card.name,
-          targetIds: [shortageTarget.id],
-          logMessage: `${player.character.name} 对 ${shortageTarget.character.name} 使用了【兵粮寸断】`,
-          isEffectResult: true,
-        }));
-        return true;
-
-      case SpellCardName.LIGHTNING:
-        // 闪电：置于自己判定区
-        if (player.delayedSpells.lightning) {
-          console.log(`${player.character.name} 已经有【闪电】了`);
-          return false;
-        }
-
-        player.delayedSpells.lightning = card;
-        console.log(`${player.character.name} 使用了【闪电】`);
-
-        this.actionListeners.forEach(listener => listener({
-          action: GameAction.PLAY_CARD,
-          playerId: player.id,
-          cardId: card.id,
-          cardName: card.name,
-          logMessage: `${player.character.name} 使用了【闪电】`,
-          isEffectResult: true,
-        }));
-        return true;
-
-      case SpellCardName.GRAIN:
-        // 五谷丰登：从牌堆顶亮出等同于角色数量的牌，每名角色获得其中一张
-        const alivePlayers = this.state.players.filter(p => !p.isDead);
-        const cardCount = Math.min(alivePlayers.length, this.state.deck.length);
-
-        if (cardCount === 0) {
-          console.log('牌堆为空，无法使用五谷丰登');
-          return false;
-        }
-
-        // 从牌堆顶亮出牌
-        const shownCards = this.state.deck.slice(0, cardCount);
-        console.log(`五谷丰登亮出 ${shownCards.length} 张牌: ${shownCards.map(c => c.name).join(', ')}`);
-
-        // 按顺序让每名角色选择一张牌
-        const playerOrder = this.getPlayerOrderFromCurrent();
-        const selectedCards: { playerName: string; card: Card }[] = [];
-
-        for (const p of playerOrder) {
-          if (p.isDead) continue;
-          if (shownCards.length === 0) break;
-
-          // AI随机选择，人类玩家默认选择第一张（简化处理）
-          const selectedIndex = p.isAI ? Math.floor(Math.random() * shownCards.length) : 0;
-          const selectedCard = shownCards.splice(selectedIndex, 1)[0];
-
-          // 加入玩家手牌
-          p.handCards.push(selectedCard);
-          selectedCards.push({ playerName: p.character.name, card: selectedCard });
-          console.log(`${p.character.name} 选择了【${selectedCard.suit}${selectedCard.number} ${selectedCard.name}】`);
-        }
-
-        // 从牌堆中移除已分配的牌
-        this.state.deck = this.state.deck.slice(cardCount);
-
-        // 构建日志消息
-        const selectedCardsDesc = selectedCards.map(s => `${s.playerName}获得【${s.card.name}】`).join('、');
-
-        this.actionListeners.forEach(listener => listener({
-          action: GameAction.PLAY_CARD,
-          playerId: player.id,
-          cardId: card.id,
-          cardName: card.name,
-          logMessage: `${player.character.name} 使用了【五谷丰登】，${selectedCardsDesc}`,
-          isEffectResult: true,
-        }));
-
-        // 记录牌堆变化
-        this.saveDeckState(`${player.character.name}五谷丰登`, this.state.deck);
-        return true;
-
-      case SpellCardName.IRON_CHAIN: {
-        // 铁索连环：令1-2名角色横置（进入连环状态）或重置（解除连环状态）
-        const chainTargets = targets.filter(t => t && !t.isDead);
-        if (chainTargets.length === 0 || chainTargets.length > 2) {
-          console.log('【铁索连环】目标数量无效');
-          return false;
-        }
-
-        const chainedNames: string[] = [];
-        const unchainedNames: string[] = [];
-        chainTargets.forEach(t => {
-          if (t.isChained) {
-            t.isChained = false;
-            unchainedNames.push(t.character.name);
-          } else {
-            t.isChained = true;
-            chainedNames.push(t.character.name);
-          }
-        });
-
-        const effectParts: string[] = [];
-        if (chainedNames.length > 0) {
-          effectParts.push(`${chainedNames.join('、')} 进入连环状态`);
-        }
-        if (unchainedNames.length > 0) {
-          effectParts.push(`${unchainedNames.join('、')} 解除连环状态`);
-        }
-
-        console.log(`${player.character.name} 使用【铁索连环】，${effectParts.join('，')}`);
-        this.actionListeners.forEach(listener => listener({
-          action: GameAction.PLAY_CARD,
-          playerId: player.id,
-          cardId: card.id,
-          cardName: card.name,
-          targetIds: chainTargets.map(t => t.id),
-          logMessage: `${player.character.name} 使用【铁索连环】，${effectParts.join('，')}`,
-          isEffectResult: true,
-        }));
-        return true;
-      }
-
-      default:
-        return false;
-    }
+    const handler = SPELL_EFFECTS[card.name as SpellCardName];
+    if (!handler) return false;
+    return handler(this.createSpellEffectContext(), player, card, targets);
+  }
+
+  // 为效果处理器提供受控的引擎能力，避免把整个引擎实例暴露出去
+  private createSpellEffectContext(): SpellEffectContext {
+    return {
+      state: this.state,
+      cardManager: this.cardManager,
+      notify: (action) => this.actionListeners.forEach(listener => listener(action)),
+      saveDeckState: (reason, changedCards) => this.saveDeckState(reason, changedCards),
+      saveDiscardPileState: (reason, changedCards) => this.saveDiscardPileState(reason, changedCards),
+      createUniqueCardId: () => GameEngine.generateUniqueCardId(),
+      heal: (playerId, amount) => this.heal(playerId, amount),
+      startDuel: (source, target) => this.startDuel(source, target),
+      getPlayerOrderFromCurrent: () => this.getPlayerOrderFromCurrent(),
+      processAIFireAttackTargetSelect: (target) => this.processAIFireAttackTargetSelect(target),
+      triggerXiaoJi: (player, reason) => this.triggerXiaoJi(player, reason),
+    };
+  }
+
+  // 为 TurnFlow 提供受控的引擎能力；state 用 getter 保证重开局替换 state 后仍指向最新对象
+  private createTurnFlowHost(): TurnFlowHost {
+    const engine = this;
+    return {
+      get state() { return engine.state; },
+      timers: engine.timers,
+      replay: engine.replay,
+      cardManager: engine.cardManager,
+      get actionListeners() { return engine.actionListeners; },
+      isPaused: () => engine.isPaused,
+      isGameOver: () => engine.isGameOver(),
+      getCurrentPlayer: () => engine.getCurrentPlayer(),
+      getPlayerOrderFromCurrent: () => engine.getPlayerOrderFromCurrent(),
+      getAttacksThisTurn: () => engine.attacksThisTurn,
+      setAttacksThisTurn: (value) => { engine.attacksThisTurn = value; },
+      isLijianUsedThisTurn: () => engine.lijianUsedThisTurn,
+      setLijianUsedThisTurn: (value) => { engine.lijianUsedThisTurn = value; },
+      isAiPlayInFlight: () => engine.aiPlayInFlight,
+      setAiPlayInFlight: (value) => { engine.aiPlayInFlight = value; },
+      isPendingTurnEndResume: () => engine.pendingTurnEndResume,
+      setPendingTurnEndResume: (value) => { engine.pendingTurnEndResume = value; },
+      saveDeckState: (reason, changedCards) => engine.saveDeckState(reason, changedCards),
+      saveDiscardPileState: (reason, changedCards) => engine.saveDiscardPileState(reason, changedCards),
+      dealDamage: (fromId, toId, amount, damageType, sourceCard) => engine.dealDamage(fromId, toId, amount, damageType, sourceCard),
+      enterDyingPhase: (playerId, pendingDraw) => engine.enterDyingPhase(playerId, pendingDraw),
+      processAIResponse: (targetPlayer) => engine.processAIResponse(targetPlayer),
+      processDuelResponse: (player) => engine.processDuelResponse(player),
+      respondToNullification: (playerId, cardId) => engine.respondToNullification(playerId, cardId),
+      playAITurn: (player) => engine.aiPlayer.playTurn(player),
+      clearAIPlayBudget: () => {
+        engine.aiPlayBudgetMs = null;
+        engine.aiPlayDeadline = null;
+      },
+      createUniqueCardId: () => GameEngine.generateUniqueCardId(),
+    };
   }
 
   // 执行装备牌效果
@@ -2460,84 +1488,6 @@ export class GameEngine {
     }));
   }
 
-  // 弃牌阶段
-  private handleDiscard(): void {
-    const player = this.getCurrentPlayer();
-    const maxCards = player.character.hp;
-
-    console.log(`弃牌阶段: ${player.character.name}, 手牌${player.handCards.length}, 上限${maxCards}`);
-
-    // 克己（吕蒙）：本回合未使用或打出过杀，跳过弃牌阶段
-    if (hasSkill(player, SkillId.KEJI) && this.attacksThisTurn === 0 && player.handCards.length > maxCards) {
-      const logMessage = `${player.character.name} 发动【克己】，本回合未使用过【杀】，跳过弃牌阶段`;
-      console.log(logMessage);
-      this.actionListeners.forEach(listener => listener({
-        action: GameAction.USE_SKILL,
-        playerId: player.id,
-        skillId: SkillId.KEJI,
-        logMessage,
-      }));
-      this.replay.log('skill', { playerId: player.id, skillId: SkillId.KEJI, effect: 'skip_discard' });
-      this.state.phase = GamePhase.TURN_END;
-      this.processTurn();
-      return;
-    }
-
-    if (player.handCards.length > maxCards) {
-      const cardsToDiscard = player.handCards.length - maxCards;
-
-      if (player.isAI) {
-        console.log(`AI ${player.character.name} 自动弃牌 ${cardsToDiscard} 张`);
-        // AI自动弃牌 - 优先弃基本牌
-        const sortedCards = [...player.handCards].sort((a, b) => {
-          const priority = { [CardType.BASIC]: 0, [CardType.SPELL]: 1, [CardType.EQUIPMENT]: 2 };
-          return priority[a.type] - priority[b.type];
-        });
-
-        const cardsToRemove = sortedCards.slice(0, cardsToDiscard);
-        const discardedCardNames: string[] = [];
-        const discardedCards: Card[] = [];
-        cardsToRemove.forEach(card => {
-          const index = player.handCards.findIndex(c => c.id === card.id);
-          if (index !== -1) {
-            const removedCard = player.handCards.splice(index, 1)[0];
-            this.state.discardPile.push(removedCard);
-            discardedCards.push(removedCard);
-            discardedCardNames.push(removedCard.name);
-            console.log(`${player.character.name} 弃置了 ${removedCard.name}`);
-          }
-        });
-
-        // 记录弃牌堆变化
-        this.saveDiscardPileState(`${player.character.name}弃牌`, discardedCards);
-
-        // 记录回放事件
-        this.replay.log('discard', {
-          playerId: player.id,
-          reason: 'discard_phase',
-          cards: discardedCards.map(serializeCard),
-        });
-
-        // AI弃牌完成后通知监听器，记录所有弃置的牌
-        this.actionListeners.forEach(listener => listener({
-          action: GameAction.DISCARD_CARD,
-          playerId: player.id,
-          cardName: discardedCardNames.join('、'),
-        }));
-
-        this.state.phase = GamePhase.TURN_END;
-        this.processTurn();
-      } else {
-        // 人类玩家需要手动弃牌 - 等待玩家操作
-        console.log(`${player.character.name} 需要弃置 ${cardsToDiscard} 张牌`);
-        // 不自动进入下一阶段，等待玩家点击卡牌弃牌
-      }
-    } else {
-      console.log(`${player.character.name} 不需要弃牌`);
-      this.state.phase = GamePhase.TURN_END;
-      this.processTurn();
-    }
-  }
 
   // 弃牌 - 一次弃一张，检查是否还需要继续弃牌（用于人类玩家）
   discardCards(playerId: string, cardIds: string[]): boolean {
@@ -2568,108 +1518,6 @@ export class GameEngine {
     return true;
   }
 
-  // 回合结束阶段
-  private handleTurnEnd(): void {
-    const player = this.getCurrentPlayer();
-    console.log(`回合结束: ${player.character.name}`);
-
-    // 检查游戏是否已经结束
-    if (this.state.phase === GamePhase.GAME_OVER) {
-      console.log('游戏已结束，不再进入下一回合');
-      return;
-    }
-
-    // 闭月（貂蝉）：结束阶段摸一张牌
-    if (hasSkill(player, SkillId.BIYUE) && !player.isDead) {
-      if (this.state.deck.length < 1) {
-        this.reshuffleDiscardPile();
-      }
-      const drawResult = this.cardManager.draw(this.state.deck, Math.min(1, this.state.deck.length));
-      player.handCards.push(...drawResult.cards);
-      this.state.deck = drawResult.remaining;
-      this.saveDeckState(`${player.character.name}闭月摸牌`, [...drawResult.cards]);
-
-      const logMessage = `${player.character.name} 发动【闭月】，摸一张牌`;
-      console.log(logMessage);
-      this.actionListeners.forEach(listener => listener({
-        action: GameAction.USE_SKILL,
-        playerId: player.id,
-        skillId: SkillId.BIYUE,
-        logMessage,
-      }));
-      this.replay.log('skill', {
-        playerId: player.id,
-        skillId: SkillId.BIYUE,
-        effect: 'draw+1',
-      });
-    }
-
-    // 崩坏（董卓）：回合结束时若体力不是全场最低则失去1点体力
-    if (hasSkill(player, SkillId.BENGHUAI) && !player.isDead && player.character.hp > 0) {
-      const alivePlayers = this.state.players.filter(p => !p.isDead);
-      const minHp = Math.min(...alivePlayers.map(p => p.character.hp));
-      if (player.character.hp > minHp) {
-        player.character.hp -= 1; // 失去体力（非伤害，不触发伤害技能）
-        const logMessage = `${player.character.name} 的【崩坏】触发：体力不是全场最低，失去1点体力，剩余体力: ${player.character.hp}`;
-        console.log(logMessage);
-        this.actionListeners.forEach(listener => listener({
-          action: GameAction.USE_SKILL,
-          playerId: player.id,
-          skillId: SkillId.BENGHUAI,
-          logMessage,
-        }));
-        this.replay.log('skill', {
-          playerId: player.id,
-          skillId: SkillId.BENGHUAI,
-          effect: 'lose_hp',
-          hpAfter: player.character.hp,
-        });
-        if (player.character.hp <= 0) {
-          this.replay.log('dying', { playerId: player.id, reason: 'benghuai' });
-          // 标记回合末濒死，濒死结算完成后由 exitDyingPhase 恢复回合流程
-          this.pendingTurnEndResume = true;
-          this.enterDyingPhase(player.id);
-          // AI 的濒死会在 enterDyingPhase 内同步结算（resume 标记已被消费并推进回合）
-          if (this.pendingTurnEndResume) {
-            // 人类玩家濒死等待自救中，暂停回合结束流程
-            return;
-          }
-          // AI 濒死已同步结算完成（含死亡与获救两种情况）
-          if (this.state.phase !== GamePhase.GAME_OVER) {
-            this.nextTurn();
-          }
-          return;
-        }
-      }
-    }
-
-    this.nextTurn();
-  }
-
-  // 下一回合
-  private nextTurn(): void {
-    // 检查游戏是否已经结束
-    if (this.state.phase === GamePhase.GAME_OVER) {
-      console.log('游戏已结束，不再切换回合');
-      return;
-    }
-
-    const currentPlayer = this.getCurrentPlayer();
-    console.log(`${currentPlayer.character.name} 的回合结束，进入下一回合`);
-
-    do {
-      this.state.currentPlayerIndex = (this.state.currentPlayerIndex + 1) % this.state.players.length;
-      if (this.state.currentPlayerIndex === 0) {
-        this.state.round++;
-      }
-    } while (this.getCurrentPlayer().isDead);
-
-    const nextPlayer = this.getCurrentPlayer();
-    console.log(`下一回合: ${nextPlayer.character.name}`);
-
-    this.state.phase = GamePhase.TURN_START;
-    this.processTurn();
-  }
 
   // 结束出牌阶段
   endPlayPhase(playerId: string): boolean {
@@ -3529,7 +2377,7 @@ export class GameEngine {
           }));
           // 如果目标是AI，继续自动响应第二张
           if (targetPlayer.isAI) {
-            setTimeout(() => this.processAIResponse(targetPlayer), GAME_CONFIG.AI.ACTION_DELAY);
+            this.timers.set(() => this.processAIResponse(targetPlayer), GAME_CONFIG.AI.ACTION_DELAY);
           }
           return true;
         }
@@ -3659,14 +2507,14 @@ export class GameEngine {
       // 处理下一个目标的响应
       if (nextTarget) {
         if (nextTarget.isAI) {
-          setTimeout(() => {
+          this.timers.set(() => {
             this.processAIResponse(nextTarget);
           }, GAME_CONFIG.AI.RESPONSE_DELAY);
         } else if (pendingResponse.request.responseType === ResponseType.DODGE &&
                    EquipmentManager.canTriggerBaGua(nextTarget)) {
           // 人类玩家装备八卦阵，触发判定
           console.log(`${nextTarget.character.name} 装备【八卦阵】，触发判定`);
-          setTimeout(() => {
+          this.timers.set(() => {
             this.triggerBaGuaJudgment(nextTarget);
           }, 800);
         }
@@ -3730,7 +2578,7 @@ export class GameEngine {
     if (pendingResponse.request.responseCardName === BasicCardName.DODGE &&
         EquipmentManager.canTriggerBaGua(targetPlayer)) {
       console.log(`AI ${targetPlayer.character.name} 装备【八卦阵】，触发判定`);
-      setTimeout(() => {
+      this.timers.set(() => {
         this.triggerBaGuaJudgment(targetPlayer);
       }, GAME_CONFIG.AI.RESPONSE_DELAY);
       return;
@@ -3768,7 +2616,7 @@ export class GameEngine {
       console.log(`AI ${targetPlayer.character.name} 有【${responseCard.name}】，考虑是否打出`);
       // AI有响应牌，80%概率打出
       if (Math.random() < 0.8) {
-        setTimeout(() => {
+        this.timers.set(() => {
           console.log(`AI ${targetPlayer.character.name} 选择打出【${responseCard?.name}】`);
           // 注意：监听器由 store.respondToAttack 统一处理，避免重复通知
           this.respondToAttack(targetPlayer.id, responseCard?.id);
@@ -3777,7 +2625,7 @@ export class GameEngine {
       } else {
         console.log(`AI ${targetPlayer.character.name} 选择不打出【${responseCard.name}】`);
         // AI选择不打出响应牌，需要调用respondToAttack来表示不响应
-        setTimeout(() => {
+        this.timers.set(() => {
           console.log(`AI ${targetPlayer.character.name} 不响应，准备受到伤害`);
           this.respondToAttack(targetPlayer.id);
         }, GAME_CONFIG.AI.ACTION_DELAY);
@@ -3788,7 +2636,7 @@ export class GameEngine {
     }
 
     // AI不响应或没有响应牌
-    setTimeout(() => {
+    this.timers.set(() => {
       console.log(`AI ${targetPlayer.character.name} 不响应，准备受到伤害`);
       // 注意：监听器由 store.respondToAttack 统一处理，避免重复通知
       this.respondToAttack(targetPlayer.id);
@@ -3815,12 +2663,12 @@ export class GameEngine {
       // 判定失败，继续检查是否有闪
       const dodgeCard = player.handCards.find(c => c.name === BasicCardName.DODGE);
       if (dodgeCard && Math.random() < 0.8) {
-        setTimeout(() => {
+        this.timers.set(() => {
           console.log(`${player.character.name} 八卦阵判定失败，选择打出【闪】`);
           this.respondToAttack(player.id, dodgeCard.id);
         }, 500);
       } else {
-        setTimeout(() => {
+        this.timers.set(() => {
           console.log(`${player.character.name} 八卦阵判定失败且无【闪】，受到伤害`);
           this.respondToAttack(player.id);
         }, 500);
@@ -3973,7 +2821,7 @@ export class GameEngine {
 
       // 如果另一方是AI，自动响应
       if (otherPlayer.isAI) {
-        setTimeout(() => {
+        this.timers.set(() => {
           this.processDuelResponse(otherPlayer);
         }, GAME_CONFIG.AI.RESPONSE_DELAY);
       }
@@ -4034,7 +2882,7 @@ export class GameEngine {
     if (attackCard) {
       // AI有杀，90%概率打出（决斗中通常愿意出杀）
       if (Math.random() < 0.9) {
-        setTimeout(() => {
+        this.timers.set(() => {
           console.log(`AI ${player.character.name} 选择打出【${attackCard.name}】响应决斗`);
           this.respondToDuel(player.id, attackCard.id);
         }, GAME_CONFIG.AI.ACTION_DELAY);
@@ -4047,7 +2895,7 @@ export class GameEngine {
     }
 
     // AI不出杀或没有杀
-    setTimeout(() => {
+    this.timers.set(() => {
       this.respondToDuel(player.id);
     }, GAME_CONFIG.AI.ACTION_DELAY);
   }
@@ -4077,7 +2925,7 @@ export class GameEngine {
       }
     });
 
-    setTimeout(() => {
+    this.timers.set(() => {
       console.log(`AI ${targetPlayer.character.name} 选择展示【${selectedCard.name}】`);
       this.handleFireAttackTargetSelect(targetPlayer.id, selectedCard.id);
     }, GAME_CONFIG.AI.ACTION_DELAY);
@@ -4203,7 +3051,7 @@ export class GameEngine {
       // AI有同花色牌，80%概率弃置造成伤害
       if (Math.random() < 0.8) {
         const cardToDiscard = sameSuitCards[0];
-        setTimeout(() => {
+        this.timers.set(() => {
           console.log(`AI ${player.character.name} 弃置了【${cardToDiscard.name}】造成火焰伤害`);
           this.respondToFireAttack(player.id, cardToDiscard.id);
         }, GAME_CONFIG.AI.ACTION_DELAY);
@@ -4216,7 +3064,7 @@ export class GameEngine {
     }
 
     // AI不弃牌
-    setTimeout(() => {
+    this.timers.set(() => {
       this.respondToFireAttack(player.id);
     }, GAME_CONFIG.AI.ACTION_DELAY);
   }
@@ -4374,7 +3222,7 @@ export class GameEngine {
       const aiPlayer = this.state.players.find(p => p.id === id);
       if (!aiPlayer || !aiPlayer.isAI) return;
 
-      setTimeout(() => {
+      this.timers.set(() => {
         const currentPending = this.state.pendingResponse;
         if (!currentPending || currentPending !== pendingResponse || currentPending.resolved) return;
         const currentRequest = currentPending.request;
@@ -4490,10 +3338,11 @@ export class GameEngine {
         cardName: request.cardName,
         targetIds: [],
         isResponse: false,
+        spellNullified: true,
         logMessage: resultMessage,
       }));
 
-      setTimeout(() => {
+      this.timers.set(() => {
         if (this.state.pendingResponse || this.state.phase === GamePhase.GAME_OVER) return;
         const currentPlayer = this.getCurrentPlayer();
         if (!currentPlayer.isAI) {
@@ -4732,7 +3581,7 @@ export class GameEngine {
         pendingResponse.request.nullifyPendingIds = [];
         pendingResponse.request.targetPlayerId = ''; // 暂无人被询问，避免 UI 重复弹出
 
-        setTimeout(() => {
+        this.timers.set(() => {
           if (this.state.pendingResponse !== pendingResponse || pendingResponse.resolved) return;
           if (pendingResponse.request.nullifyCount !== count) return;
           this.startNullificationRound(player.id);
@@ -4791,7 +3640,7 @@ export class GameEngine {
         }));
 
         // 无懈可击展示后延迟 0.8 秒再继续处理下一个延时锦囊牌
-        setTimeout(() => {
+        this.timers.set(() => {
           // 期间已产生新的响应/结算则不再重复推进
           if (this.state.pendingResponse || this.state.phase === GamePhase.GAME_OVER) return;
           const currentPlayer = this.getCurrentPlayer();
@@ -4816,7 +3665,7 @@ export class GameEngine {
         }));
 
         // 无懈可击展示后延迟 0.8 秒再继续游戏流程
-        setTimeout(() => {
+        this.timers.set(() => {
           // 期间已产生新的响应/结算则不再重复推进
           if (this.state.pendingResponse || this.state.phase === GamePhase.GAME_OVER) return;
           const currentPlayer = this.getCurrentPlayer();
@@ -4862,7 +3711,7 @@ export class GameEngine {
       if (playersWithNullification.length > 0) {
         console.log(`人类玩家选择不响应，等待AI玩家决定是否使用无懈可击...`);
         // 延迟后让AI决定是否使用无懈可击
-        setTimeout(() => {
+        this.timers.set(() => {
           const currentPending = this.state.pendingResponse;
           if (!currentPending || currentPending.resolved) return;
           if (currentPending.request.responseType !== ResponseType.NULLIFY) return;
@@ -4974,6 +3823,7 @@ export class GameEngine {
       cardName: cardName,
       targetIds: [],
       isResponse: false,
+      spellEffective: true,
       logMessage: `【${cardName}】生效`,
     }));
 

@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '../../store/gameStore';
 import { Card } from '../Card/Card';
 import { PlayerAvatar } from '../PlayerAvatar/PlayerAvatar';
@@ -74,13 +75,13 @@ const isValidResponseCard = (card: GameCard, responseType: ResponseType, pending
       // 需要打出闪
       return card.name === BasicCardName.DODGE ||
         // 龙胆：杀可当闪响应
-        (hasLongdan && isAttackCard);
+        (!!hasLongdan && isAttackCard);
     case ResponseType.ATTACK:
     case ResponseType.DUEL:
       // 需要打出杀（南蛮入侵或决斗）
       return isAttackCard ||
         // 龙胆：闪可当杀响应
-        (hasLongdan && card.name === BasicCardName.DODGE);
+        (!!hasLongdan && card.name === BasicCardName.DODGE);
     case ResponseType.NULLIFY:
       // 需要打出无懈可击
       return card.name === SpellCardName.NULLIFICATION;
@@ -196,6 +197,7 @@ const DodgeResponse: React.FC<DodgeResponseProps> = ({
 };
 
 export const GameBoard: React.FC = () => {
+  // 选择器订阅：只有依赖的分片发生变化时才触发重渲染
   const {
     engine,
     gameState,
@@ -224,7 +226,6 @@ export const GameBoard: React.FC = () => {
     respondToAttack,
     startTimer,
     stopTimer,
-    // @ts-ignore - 保留以备后续使用
     handleTimeout,
     pauseGame,
     resumeGame,
@@ -232,7 +233,44 @@ export const GameBoard: React.FC = () => {
     giveUpDying,
     endGame,
     resetGame,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((state) => ({
+      engine: state.engine,
+      gameState: state.gameState,
+      isGameStarted: state.isGameStarted,
+      selectedCardId: state.selectedCardId,
+      selectedTargetIds: state.selectedTargetIds,
+      logs: state.logs,
+      attackCountThisTurn: state.attackCountThisTurn,
+      timeLeft: state.timeLeft,
+      maxTime: state.maxTime,
+      isTimerRunning: state.isTimerRunning,
+      isPaused: state.isPaused,
+      isTrusteeship: state.isTrusteeship,
+      cancelTrusteeship: state.cancelTrusteeship,
+      initGame: state.initGame,
+      startGame: state.startGame,
+      selectCard: state.selectCard,
+      selectTarget: state.selectTarget,
+      clearTarget: state.clearTarget,
+      playCard: state.playCard,
+      useSkill: state.useSkill,
+      useLijian: state.useLijian,
+      endTurn: state.endTurn,
+      discardCard: state.discardCard,
+      updateGameState: state.updateGameState,
+      respondToAttack: state.respondToAttack,
+      startTimer: state.startTimer,
+      stopTimer: state.stopTimer,
+      handleTimeout: state.handleTimeout,
+      pauseGame: state.pauseGame,
+      resumeGame: state.resumeGame,
+      handleDyingResponse: state.handleDyingResponse,
+      giveUpDying: state.giveUpDying,
+      endGame: state.endGame,
+      resetGame: state.resetGame,
+    }))
+  );
 
   // 用于强制刷新UI的状态
   const [, forceUpdate] = useState({});
@@ -552,10 +590,10 @@ export const GameBoard: React.FC = () => {
         gameStateForDisplay?.pendingResponse?.request.responseType === ResponseType.DUEL;
       // 无懈可击响应时引擎会先清除 pendingResponse 再通知，这里直接按牌名判断，确保在牌桌上展示
       const isNullificationResponse = action.isResponse && action.cardName === SpellCardName.NULLIFICATION;
-      // 锦囊/响应链的结算结果通知（效果结算或即将生效/被抵消）
+      // 锦囊/响应链的结算结果通知（效果结算、被抵消或生效）：读结构化字段，不解析日志文案
       const isEffectResultAction = action.isEffectResult === true;
       const isSpellResultAction = action.action === 'play_card' && (isEffectResultAction ||
-        (!!action.logMessage && (action.logMessage.includes('被无懈可击抵消') || action.logMessage.endsWith('生效'))));
+        action.spellNullified === true || action.spellEffective === true);
 
       // 逐目标结算的锦囊：开始记录本体牌，供全部目标结算完成后移除
       const isPerTargetSpellName = action.cardName === SpellCardName.SAVAGE ||
@@ -660,14 +698,9 @@ export const GameBoard: React.FC = () => {
       if (activePerTargetSpell && action.action === 'play_card') {
         // 判断刚刚结算完成的目标
         let resolvedTargetId: string | undefined;
-        if (action.isResponse && action.cardName === SpellCardName.NULLIFICATION &&
-          !!action.logMessage && action.logMessage.includes('被无懈可击抵消')) {
-          // 该目标被无懈可击抵消，无懈链在此目标上结算完成
-          resolvedTargetId = action.targetIds?.[0];
-        } else if (isEffectResultAction && action.cardName === SpellCardName.IRON_CHAIN &&
-          action.targetIds?.length === 1) {
-          // 铁索连环：该目标的连环状态已结算
-          resolvedTargetId = action.targetIds[0];
+        if (action.spellTargetResolvedId) {
+          // 引擎结构化标记：该目标本轮结算完成（被无懈抵消 / 铁索状态已变更）
+          resolvedTargetId = action.spellTargetResolvedId;
         } else if (action.isResponse && action.cardName !== SpellCardName.NULLIFICATION && action.playerId) {
           // 南蛮入侵/万箭齐发：该目标打出杀/闪或受到伤害，本目标结算完成
           resolvedTargetId = action.playerId;
@@ -686,11 +719,8 @@ export const GameBoard: React.FC = () => {
           }
         }
 
-        // 所有目标结算完成：移除锦囊本体
-        const isWholeSpellFinished =
-          (!isEffectResultAction && !!action.logMessage && action.logMessage.endsWith('结算完成')) ||
-          (isEffectResultAction && action.cardName === SpellCardName.IRON_CHAIN &&
-            (action.targetIds?.length ?? 0) === 0 && !!action.logMessage && action.logMessage.includes('使用【铁索连环】'));
+        // 所有目标结算完成：移除锦囊本体（spellFinished 由引擎在多目标锦囊收尾时置位）
+        const isWholeSpellFinished = action.spellFinished === true;
         if (isWholeSpellFinished) {
           const bodyId = activePerTargetSpell.bodyId;
           if (bodyId) {
@@ -997,6 +1027,14 @@ export const GameBoard: React.FC = () => {
       console.error('无法初始化游戏引擎');
     }
   };
+
+  // 渲染版本令牌：引擎会原地修改玩家/手牌数据，React.memo 只能比较引用；
+  // 游戏数据、选牌/选目标、托管、离间模式或错误提示变化时更新，
+  // 计时器每秒刷新不会触发 memo 子组件重渲染
+  const renderVersion = useMemo(
+    () => ({ gameState, selectedCardId, selectedTargetIds, isTrusteeship, attackCountThisTurn, lijianMode, errorTimeout }),
+    [gameState, selectedCardId, selectedTargetIds, isTrusteeship, attackCountThisTurn, lijianMode, errorTimeout]
+  );
 
   // 游戏未开始时显示主界面或调试界面
   if (!isGameStarted) {
@@ -2056,6 +2094,7 @@ export const GameBoard: React.FC = () => {
                 <PlayerAvatar
                   key={player.id}
                   player={player}
+                  stateVersion={renderVersion}
                   isCurrentTurn={showHighlight}
                   isSelected={selectedTargetIds.includes(player.id)}
                   isHuman={false}
@@ -2180,6 +2219,7 @@ export const GameBoard: React.FC = () => {
             <div className="player-avatar-section">
               <PlayerAvatar
                 player={humanPlayer}
+                stateVersion={renderVersion}
                 isCurrentTurn={currentPlayer.id === humanPlayer.id || (gameState.phase === GamePhase.RESPONSE &&
                   (gameState.pendingResponse?.request.responseType === ResponseType.NULLIFY
                     ? gameState.pendingResponse?.request.nullifyTargetId === humanPlayer.id
@@ -2670,6 +2710,7 @@ export const GameBoard: React.FC = () => {
               {/* 手牌区域 - 使用自适应堆叠算法 */}
               <HandCards
                 cards={humanPlayer.handCards}
+                stateVersion={renderVersion}
                 gamePhase={gameState.phase}
                 isHumanTurn={isHumanTurn}
                 humanPlayer={humanPlayer}

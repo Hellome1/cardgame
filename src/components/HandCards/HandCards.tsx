@@ -16,6 +16,8 @@ interface HandCardsProps {
   pendingResponse: PendingResponse | undefined;
   isCardPlayable: (card: CardType) => boolean;
   onCardClick: (cardId: string) => void;
+  // 游戏状态版本令牌：引擎会原地修改手牌数组，通过令牌感知游戏数据是否已更新
+  stateVersion?: unknown;
 }
 
 // 检查卡牌是否是有效的响应牌
@@ -33,7 +35,34 @@ const isValidResponseCard = (card: CardType, responseType: string): boolean => {
   }
 };
 
-export const HandCards: React.FC<HandCardsProps> = ({
+// 比较弃牌信息：父组件每次渲染都会重新计算对象，需按值比较
+const sameDiscardInfo = (
+  a: { maxCards: number; cardsToDiscard: number } | null,
+  b: { maxCards: number; cardsToDiscard: number } | null,
+): boolean => {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.maxCards === b.maxCards && a.cardsToDiscard === b.cardsToDiscard;
+};
+
+// isCardPlayable / onCardClick 每次渲染都是新函数，其依赖已由 stateVersion 与选中状态覆盖，故不参与比较
+const areHandCardsPropsEqual = (prev: HandCardsProps, next: HandCardsProps): boolean => {
+  return (
+    prev.stateVersion === next.stateVersion &&
+    prev.cards === next.cards &&
+    prev.gamePhase === next.gamePhase &&
+    prev.isHumanTurn === next.isHumanTurn &&
+    prev.humanPlayer === next.humanPlayer &&
+    prev.selectedCardId === next.selectedCardId &&
+    prev.selectedDiscardCards === next.selectedDiscardCards &&
+    prev.selectedResponseCard === next.selectedResponseCard &&
+    prev.selectedDyingCard === next.selectedDyingCard &&
+    sameDiscardInfo(prev.discardInfo, next.discardInfo) &&
+    prev.pendingResponse === next.pendingResponse
+  );
+};
+
+const HandCardsComponent: React.FC<HandCardsProps> = ({
   cards,
   gamePhase,
   isHumanTurn,
@@ -278,3 +307,6 @@ export const HandCards: React.FC<HandCardsProps> = ({
     </div>
   );
 };
+
+// 手牌区：引擎原地修改手牌数组，memo 依赖 stateVersion 在数据变化时刷新
+export const HandCards = React.memo(HandCardsComponent, areHandCardsPropsEqual);

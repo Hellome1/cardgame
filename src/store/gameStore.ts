@@ -99,6 +99,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
     hasInitialized = true;
 
+    // 销毁上一局引擎，取消其所有未执行的延时任务，避免旧对局回调干扰新对局
+    get().engine?.dispose();
+
     const engine = new GameEngine(playerCount);
 
     // 监听游戏状态变化
@@ -993,9 +996,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   // 结束游戏，返回主菜单
   endGame: (showDebug = false) => {
-    const { stopTimer } = get();
+    const { stopTimer, engine } = get();
     // 停止计时器
     stopTimer();
+    // 销毁引擎，取消所有未执行的延时任务
+    engine?.dispose();
     // 重置游戏状态
     set({
       isGameStarted: false,
