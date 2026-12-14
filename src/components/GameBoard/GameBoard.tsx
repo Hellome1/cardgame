@@ -240,6 +240,14 @@ export const GameBoard: React.FC = () => {
   // Bot 出牌阶段倒计时（显示在对应 Bot 武将牌下方）
   const [botTurnTimer, setBotTurnTimer] = useState<{ timeLeft: number; maxTime: number } | null>(null);
 
+  // 无懈可击提示被「取消」后暂时隐藏（仅隐藏本次响应、本轮、同一目标的提示）
+  const [dismissedNullify, setDismissedNullify] = useState<{
+    pending: PendingResponse;
+    round?: number;
+    count?: number;
+    targetId?: string;
+  } | null>(null);
+
   // 错误提示状态
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorTimeout, setErrorTimeout] = useState<NodeJS.Timeout | null>(null);
@@ -254,6 +262,10 @@ export const GameBoard: React.FC = () => {
   // 无懈可击响应链中展示的牌：保留到结算结果出现后再统一消失
   const heldPlayedCardIdsRef = useRef<Set<string>>(new Set());
   const heldCardsClearTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // 逐目标结算的锦囊（南蛮入侵/万箭齐发/铁索连环）：
+  // 锦囊本体保留到全部目标结算完成；无懈可击按目标记录，在该目标结算完成后移除
+  const perTargetSpellRef = useRef<{ cardName: string; bodyId: string | null } | null>(null);
+  const perTargetNullifyCardsRef = useRef<{ uiId: string; targetId?: string }[]>([]);
 
   // 离间选择模式（选择弃牌 + 两名男性目标）
   const [lijianMode, setLijianMode] = useState(false);
@@ -544,6 +556,21 @@ export const GameBoard: React.FC = () => {
       const isEffectResultAction = action.isEffectResult === true;
       const isSpellResultAction = action.action === 'play_card' && (isEffectResultAction ||
         (!!action.logMessage && (action.logMessage.includes('被无懈可击抵消') || action.logMessage.endsWith('生效'))));
+
+      // 逐目标结算的锦囊：开始记录本体牌，供全部目标结算完成后移除
+      const isPerTargetSpellName = action.cardName === SpellCardName.SAVAGE ||
+        action.cardName === SpellCardName.ARCHERY ||
+        action.cardName === SpellCardName.IRON_CHAIN;
+      if (action.action === 'play_card' && !action.isResponse && !isEffectResultAction) {
+        if (isPerTargetSpellName && (action.targetIds?.length ?? 0) > 0) {
+          perTargetSpellRef.current = { cardName: action.cardName!, bodyId: null };
+          perTargetNullifyCardsRef.current = [];
+        } else if (!isPerTargetSpellName) {
+          perTargetSpellRef.current = null;
+        }
+      }
+      const perTargetSpell = perTargetSpellRef.current;
+
       if (action.action === 'play_card' && action.cardName && (!action.isResponse || isDuelResponse || isNullificationResponse)) {
         const gameState = gameStateForDisplay;
         if (gameState) {
@@ -602,12 +629,21 @@ export const GameBoard: React.FC = () => {
             });
 
             if (isChainDisplayCard) {
-              // 新一轮响应开始，取消上一次的清除计划，等待本轮结算结果
-              if (heldCardsClearTimerRef.current) {
-                clearTimeout(heldCardsClearTimerRef.current);
-                heldCardsClearTimerRef.current = null;
+              if (perTargetSpell) {
+                // 逐目标结算：本体牌单独记录；无懈可击按目标记录，均不进入统一清除集合
+                if (isNullificationResponse) {
+                  perTargetNullifyCardsRef.current.push({ uiId: newCard.id, targetId: action.targetIds?.[0] });
+                } else if (!perTargetSpell.bodyId) {
+                  perTargetSpell.bodyId = newCard.id;
+                }
+              } else {
+                // 新一轮响应开始，取消上一次的清除计划，等待本轮结算结果
+                if (heldCardsClearTimerRef.current) {
+                  clearTimeout(heldCardsClearTimerRef.current);
+                  heldCardsClearTimerRef.current = null;
+                }
+                heldPlayedCardIdsRef.current.add(newCard.id);
               }
-              heldPlayedCardIdsRef.current.add(newCard.id);
             } else {
               // 3秒后移除这张牌
               setTimeout(() => {
@@ -619,7 +655,55 @@ export const GameBoard: React.FC = () => {
 
       }
 
-      // 结算结果出现（如进入/不进入连环状态）：响应链展示的牌再保留 3 秒后统一消失
+      // 逐目标结算的锦囊：每名目标结算完成后移除其无懈可击，全部结算完成后移除锦囊本体
+      const activePerTargetSpell = perTargetSpellRef.current;
+      if (activePerTargetSpell && action.action === 'play_card') {
+        // 判断刚刚结算完成的目标
+        let resolvedTargetId: string | undefined;
+        if (action.isResponse && action.cardName === SpellCardName.NULLIFICATION &&
+          !!action.logMessage && action.logMessage.includes('被无懈可击抵消')) {
+          // 该目标被无懈可击抵消，无懈链在此目标上结算完成
+          resolvedTargetId = action.targetIds?.[0];
+        } else if (isEffectResultAction && action.cardName === SpellCardName.IRON_CHAIN &&
+          action.targetIds?.length === 1) {
+          // 铁索连环：该目标的连环状态已结算
+          resolvedTargetId = action.targetIds[0];
+        } else if (action.isResponse && action.cardName !== SpellCardName.NULLIFICATION && action.playerId) {
+          // 南蛮入侵/万箭齐发：该目标打出杀/闪或受到伤害，本目标结算完成
+          resolvedTargetId = action.playerId;
+        }
+
+        if (resolvedTargetId) {
+          const removedIds = perTargetNullifyCardsRef.current
+            .filter(item => item.targetId === resolvedTargetId)
+            .map(item => item.uiId);
+          if (removedIds.length > 0) {
+            perTargetNullifyCardsRef.current =
+              perTargetNullifyCardsRef.current.filter(item => item.targetId !== resolvedTargetId);
+            setTimeout(() => {
+              setPlayedCards(prev => prev.filter(c => !removedIds.includes(c.id)));
+            }, 1000);
+          }
+        }
+
+        // 所有目标结算完成：移除锦囊本体
+        const isWholeSpellFinished =
+          (!isEffectResultAction && !!action.logMessage && action.logMessage.endsWith('结算完成')) ||
+          (isEffectResultAction && action.cardName === SpellCardName.IRON_CHAIN &&
+            (action.targetIds?.length ?? 0) === 0 && !!action.logMessage && action.logMessage.includes('使用【铁索连环】'));
+        if (isWholeSpellFinished) {
+          const bodyId = activePerTargetSpell.bodyId;
+          if (bodyId) {
+            setTimeout(() => {
+              setPlayedCards(prev => prev.filter(c => c.id !== bodyId));
+            }, 3000);
+          }
+          perTargetSpellRef.current = null;
+          perTargetNullifyCardsRef.current = [];
+        }
+      }
+
+      // 结算结果出现（单目标锦囊）：响应链展示的牌再保留 3 秒后统一消失
       if (isSpellResultAction && heldPlayedCardIdsRef.current.size > 0) {
         const heldIds = new Set(heldPlayedCardIdsRef.current);
         heldPlayedCardIdsRef.current.clear();
@@ -2199,22 +2283,35 @@ export const GameBoard: React.FC = () => {
                   })()
                 )}
 
-                {/* 响应阶段提示（无懈可击/反无懈） - 所有玩家同时响应，明确提示该牌即将对谁生效 */}
+                {/* 响应阶段提示（无懈可击/反无懈） - 只提示该牌即将对谁生效/失效，三选项：确认 / 取消 / 本轮不打出 */}
                 {isHumanNullifyPrompt && humanNullifyCard && pendingNullify && (() => {
-                  const nullifyTargetName = pendingNullify.request.nullifyTargetId
-                    ? gameState.players.find(p => p.id === pendingNullify.request.nullifyTargetId)?.character.name
+                  const request = pendingNullify.request;
+                  // 本次响应中已点过「取消」，同一轮同一目标不再重复弹出
+                  if (dismissedNullify &&
+                    dismissedNullify.pending === pendingNullify &&
+                    dismissedNullify.round === request.nullifyRound &&
+                    dismissedNullify.count === request.nullifyCount &&
+                    dismissedNullify.targetId === request.nullifyTargetId) {
+                    return null;
+                  }
+                  const nullifyTargetName = request.nullifyTargetId
+                    ? gameState.players.find(p => p.id === request.nullifyTargetId)?.character.name
                     : undefined;
-                  const targetText = nullifyTargetName ? `对 ${nullifyTargetName} 的` : '';
                   return (
                     <ResponseNotice
-                      title={isCounterNullify
-                        ? `【${pendingNullify.request.cardName}】${targetText}效果已被无懈可击`
-                        : `【${pendingNullify.request.cardName}】即将${nullifyTargetName ? `对 ${nullifyTargetName} ` : ''}生效`}
+                      title={`【${request.cardName}】${nullifyTargetName ? `对 ${nullifyTargetName} ` : ''}即将${isCounterNullify ? '失效' : '生效'}`}
                       hint="是否打出【无懈可击】？"
                       onConfirm={() => respondToAttack(humanNullifyCard.id)}
-                      onCancel={() => respondToAttack()}
-                      confirmText="打出无懈可击"
-                      cancelText="不使用"
+                      onCancel={() => setDismissedNullify({
+                        pending: pendingNullify,
+                        round: request.nullifyRound,
+                        count: request.nullifyCount,
+                        targetId: request.nullifyTargetId,
+                      })}
+                      onDecline={() => respondToAttack()}
+                      confirmText="确认"
+                      cancelText="取消"
+                      declineText="本轮不打出"
                     />
                   );
                 })()}

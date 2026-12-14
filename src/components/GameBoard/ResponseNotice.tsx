@@ -6,9 +6,11 @@ interface ResponseNoticeProps {
   hint?: string;
   onConfirm?: () => void;
   onCancel?: () => void;
+  onDecline?: () => void;       // 第三个按钮：本轮不打出（放弃本轮响应）
   confirmDisabled?: boolean;
   confirmText?: string;
   cancelText?: string;
+  declineText?: string;
   showCancel?: boolean;
   children?: React.ReactNode;
 }
@@ -21,9 +23,11 @@ export const ResponseNotice: React.FC<ResponseNoticeProps> = ({
   hint,
   onConfirm,
   onCancel,
+  onDecline,
   confirmDisabled = false,
   confirmText = '确定',
   cancelText = '取消',
+  declineText = '本轮不打出',
   showCancel = true,
   children,
 }) => {
@@ -66,6 +70,20 @@ export const ResponseNotice: React.FC<ResponseNoticeProps> = ({
             }}
           >
             {cancelText}
+          </button>
+        )}
+        {onDecline && (
+          <button
+            className="action-btn btn-cancel"
+            data-ui="notice.response-decline"
+            onClick={() => {
+              uiLogger.withTrace('ui.responseDecline', { title }, () => {
+                onDecline();
+                return true;
+              });
+            }}
+          >
+            {declineText}
           </button>
         )}
       </div>
