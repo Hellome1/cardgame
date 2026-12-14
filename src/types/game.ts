@@ -213,6 +213,17 @@ export interface IronChainState {
   nullifiedNames: string[];    // 被无懈可击抵消的目标角色名
 }
 
+// 南蛮入侵/万箭齐发逐目标结算状态（每个目标各有无懈可击与杀/闪响应时机）
+export interface MultiTargetSpellState {
+  sourcePlayerId: string;      // 使用者ID
+  card: Card;                  // 南蛮入侵/万箭齐发牌
+  targetIds: string[];         // 目标ID，已按座位顺序排序
+  currentIndex: number;        // 当前结算的目标索引
+  respondedNames: string[];    // 成功打出杀/闪的目标角色名
+  damagedNames: string[];      // 未响应受到伤害的目标角色名
+  nullifiedNames: string[];    // 被无懈可击抵消的目标角色名
+}
+
 // 待处理的响应
 export interface PendingResponse {
   request: ResponseRequest;
@@ -229,6 +240,8 @@ export interface PendingResponse {
   fireAttackState?: FireAttackState;  // 火攻状态
   // 铁索连环逐目标结算状态
   ironChainState?: IronChainState;
+  // 南蛮入侵/万箭齐发逐目标结算状态
+  multiTargetSpellState?: MultiTargetSpellState;
   // 造成此响应所对应伤害的源牌（奸雄：受到伤害后获得此牌）
   sourceCard?: Card;
 }

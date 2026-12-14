@@ -23,6 +23,7 @@ interface PlayerAvatarProps {
   setRef?: (el: HTMLElement | null) => void;
   gamePhase?: GamePhase;  // 当前游戏阶段
   responseTimer?: { timeLeft: number; maxTime: number } | null;  // 无懈可击响应阶段的共享计时条
+  turnTimer?: { timeLeft: number; maxTime: number } | null;  // Bot 出牌阶段倒计时（武将牌下方）
   seatNumber?: number;  // 座位顺序（从 1 开始，用于牌桌顺序提示）
 }
 
@@ -39,6 +40,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   setRef,
   gamePhase,
   responseTimer,
+  turnTimer,
   seatNumber,
 }) => {
   // 双击武将牌查看技能详情
@@ -331,6 +333,21 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
               width: `${Math.min(100, Math.max(0, (responseTimer.timeLeft / responseTimer.maxTime) * 100))}%`,
             }}
           />
+        </div>
+      )}
+
+      {/* Bot 出牌阶段 - 武将牌下方的倒计时条与剩余秒数 */}
+      {turnTimer && turnTimer.maxTime > 0 && (
+        <div className="player-turn-timer" data-ui={`player.turn-timer:${player.id}`} title="出牌阶段倒计时">
+          <div className="player-turn-timer-track">
+            <div
+              className="player-turn-timer-bar"
+              style={{
+                width: `${Math.min(100, Math.max(0, (turnTimer.timeLeft / turnTimer.maxTime) * 100))}%`,
+              }}
+            />
+          </div>
+          <span className="player-turn-timer-text">{turnTimer.timeLeft}s</span>
         </div>
       )}
 

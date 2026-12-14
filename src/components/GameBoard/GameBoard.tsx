@@ -237,6 +237,9 @@ export const GameBoard: React.FC = () => {
   // 用于强制刷新UI的状态
   const [, forceUpdate] = useState({});
 
+  // Bot 出牌阶段倒计时（显示在对应 Bot 武将牌下方）
+  const [botTurnTimer, setBotTurnTimer] = useState<{ timeLeft: number; maxTime: number } | null>(null);
+
   // 错误提示状态
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorTimeout, setErrorTimeout] = useState<NodeJS.Timeout | null>(null);
@@ -440,9 +443,32 @@ export const GameBoard: React.FC = () => {
       gameState?.players[0]?.isAI,
       gameState ? gameState.players[gameState.currentPlayerIndex]?.isAI : undefined]);
 
-  // 濒死阶段计时器超时处理
+  // Bot 出牌阶段倒计时：进入 Bot 的出牌阶段时启动，显示在该 Bot 武将牌下方
   useEffect(() => {
-    if (!isGameStarted || !gameState) return;
+    if (!isGameStarted || !gameState || isPaused) {
+      setBotTurnTimer(null);
+      return;
+    }
+    const botPlayer = gameState.players[gameState.currentPlayerIndex];
+    const isBotPlayPhase = !!botPlayer && botPlayer.isAI && !botPlayer.isDead &&
+      gameState.phase === GamePhase.PLAY;
+    if (!isBotPlayPhase) {
+      setBotTurnTimer(null);
+      return;
+    }
+    const maxTime = 15; // 与人类出牌阶段一致
+    setBotTurnTimer({ timeLeft: maxTime, maxTime });
+    const interval = setInterval(() => {
+      setBotTurnTimer(prev => {
+        if (!prev || prev.timeLeft <= 0) return prev;
+        return { ...prev, timeLeft: prev.timeLeft - 1 };
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [gameState?.phase, gameState?.currentPlayerIndex, isGameStarted, isPaused]);
+
+  // 濒死阶段计时器超时处理
+  useEffect(() => {    if (!isGameStarted || !gameState) return;
 
     // 如果处于濒死阶段且计时器超时
     if (gameState.phase === GamePhase.DYING && gameState.dyingState && timeLeft === 0 && isTimerRunning) {
@@ -982,6 +1008,19 @@ export const GameBoard: React.FC = () => {
 
   // 找到主公
   const lordPlayer = gameState.players.find(p => p.identity === Identity.LORD);
+
+  // 座位号：主公为 1 号，其余按牌桌逆时针方向（players 数组顺序）依次编号，出牌顺序与座位号一致
+  const seatPlayerCount = gameState.players.length;
+  const lordSeatIndex = lordPlayer
+    ? gameState.players.findIndex(p => p.id === lordPlayer.id)
+    : 0;
+  const getSeatNumber = (playerId: string): number => {
+    const index = gameState.players.findIndex(p => p.id === playerId);
+    if (index < 0) return 0;
+    return ((index - lordSeatIndex + seatPlayerCount) % seatPlayerCount) + 1;
+  };
+  // 逆时针座位：自己的下家在右侧，因此对手按数组顺序反向铺开，保证座位号自右向左递增
+  const opponentsInSeatOrder = [...opponents].reverse();
 
   const handleCardClickInner = (cardId: string) => {
     const clickedCard = humanPlayer.handCards.find(c => c.id === cardId);
@@ -1919,7 +1958,7 @@ export const GameBoard: React.FC = () => {
         <div className="game-main" data-ui="board.main" data-ui-layout="region">
           {/* 对手区域 */}
           <div className="opponents-area" data-ui="board.opponents" data-ui-layout="region">
-            {opponents.map((player, index) => {
+            {opponentsInSeatOrder.map((player) => {
               // 判断是否是响应阶段被结算的目标玩家（无懈可击响应时高亮锦囊的实际目标）
               const isResponseTarget = gameState.phase === GamePhase.RESPONSE &&
                 (gameState.pendingResponse?.request.responseType === ResponseType.NULLIFY
@@ -1927,7 +1966,7 @@ export const GameBoard: React.FC = () => {
                   : gameState.pendingResponse?.request.targetPlayerId === player.id);
               // 响应阶段高亮目标玩家，否则高亮当前回合玩家
               const showHighlight = isResponseTarget ||
-                (gameState.phase !== GamePhase.RESPONSE && gameState.currentPlayerIndex === index + 1);
+                (gameState.phase !== GamePhase.RESPONSE && currentPlayer.id === player.id);
 
               return (
                 <PlayerAvatar
@@ -1943,7 +1982,8 @@ export const GameBoard: React.FC = () => {
                   onClick={() => handlePlayerClick(player.id)}
                   setRef={setPlayerRef(player.id)}
                   responseTimer={sharedResponseTimer}
-                  seatNumber={index + 2}
+                  seatNumber={getSeatNumber(player.id)}
+                  turnTimer={currentPlayer.id === player.id ? botTurnTimer : null}
                 />
               );
             })}
@@ -2070,7 +2110,7 @@ export const GameBoard: React.FC = () => {
                 setRef={setPlayerRef(humanPlayer.id)}
                 gamePhase={gameState.phase}
                 responseTimer={sharedResponseTimer}
-                seatNumber={1}
+                seatNumber={getSeatNumber(humanPlayer.id)}
               />
 
               {/* 托管状态：由 AI 接管，点击可取消 */}
@@ -2159,17 +2199,25 @@ export const GameBoard: React.FC = () => {
                   })()
                 )}
 
-                {/* 响应阶段提示（无懈可击/反无懈） - 所有玩家同时响应，高亮被结算的目标 */}
-                {isHumanNullifyPrompt && humanNullifyCard && pendingNullify && (
-                  <ResponseNotice
-                    title={`【${pendingNullify.request.cardName}】即将${isCounterNullify ? '失效' : '生效'}`}
-                    hint="是否打出【无懈可击】？"
-                    onConfirm={() => respondToAttack(humanNullifyCard.id)}
-                    onCancel={() => respondToAttack()}
-                    confirmText="打出无懈可击"
-                    cancelText="不使用"
-                  />
-                )}
+                {/* 响应阶段提示（无懈可击/反无懈） - 所有玩家同时响应，明确提示该牌即将对谁生效 */}
+                {isHumanNullifyPrompt && humanNullifyCard && pendingNullify && (() => {
+                  const nullifyTargetName = pendingNullify.request.nullifyTargetId
+                    ? gameState.players.find(p => p.id === pendingNullify.request.nullifyTargetId)?.character.name
+                    : undefined;
+                  const targetText = nullifyTargetName ? `对 ${nullifyTargetName} 的` : '';
+                  return (
+                    <ResponseNotice
+                      title={isCounterNullify
+                        ? `【${pendingNullify.request.cardName}】${targetText}效果已被无懈可击`
+                        : `【${pendingNullify.request.cardName}】即将${nullifyTargetName ? `对 ${nullifyTargetName} ` : ''}生效`}
+                      hint="是否打出【无懈可击】？"
+                      onConfirm={() => respondToAttack(humanNullifyCard.id)}
+                      onCancel={() => respondToAttack()}
+                      confirmText="打出无懈可击"
+                      cancelText="不使用"
+                    />
+                  );
+                })()}
 
                 {/* 响应阶段提示（南蛮入侵） */}
                 {gameState.phase === GamePhase.RESPONSE && gameState.pendingResponse?.request.responseType === ResponseType.ATTACK && !humanPlayer.isDead && (

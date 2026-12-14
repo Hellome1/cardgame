@@ -724,6 +724,43 @@
   transition: width 1s linear;
 }
 
+/* Bot 出牌阶段倒计时 - 武将牌下方，细进度条 + 剩余秒数 */
+.player-turn-timer {
+  width: 160px;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+}
+
+.player-turn-timer-track {
+  flex: 1;
+  height: 3px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 215, 0, 0.4);
+  border-radius: 2px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.player-turn-timer-bar {
+  height: 100%;
+  background: #ffd700;
+  border-radius: 1px;
+  transition: width 1s linear;
+}
+
+.player-turn-timer-text {
+  min-width: 22px;
+  text-align: right;
+  font-size: 10px;
+  line-height: 1;
+  color: #ffd700;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  user-select: none;
+}
+
 /* 技能区 - 武将牌左边外面，下边对齐 */
 .player-skills-left {
   display: flex;

@@ -1530,52 +1530,19 @@ export class GameEngine {
     return true;
   }
 
-  // 执行多目标锦囊牌（南蛮入侵、万箭齐发）
+  // 执行多目标锦囊牌（南蛮入侵、万箭齐发）：按座位顺序逐个目标结算，
+  // 每个目标各自拥有一次无懈可击响应时机，未被抵消再进入杀/闪响应
   private executeMultiTargetSpell(player: Player, card: Card): boolean {
-    // 进入响应阶段，等待无懈可击响应
-    console.log(`${player.character.name} 使用【${card.name}】，等待是否有无懈可击响应...`);
-
-    // 创建锦囊牌效果函数（用于无懈可击抵消后执行）
-    const spellEffect = () => {
-      this.startMultiTargetResponse(player, card);
-    };
-
-    // 创建响应请求
-    this.state.pendingResponse = {
-      request: {
-        targetPlayerId: player.id,
-        sourcePlayerId: player.id,
-        cardName: card.name,
-        responseCardName: SpellCardName.NULLIFICATION,
-        damage: 0,
-        responseType: ResponseType.NULLIFY,
-        nullifyCount: 0, // 无懈可击连锁层数
-        nullifyRound: 0, // 无懈可击响应轮次
-        spellCardEffect: spellEffect,
-      },
-      resolved: false,
-      result: false,
-    };
-
-    // 进入响应阶段
-    this.state.phase = GamePhase.RESPONSE;
-
-    // 检查是否有AI可以打出无懈可击
-    this.processAINullificationResponse(player, card);
-
-    return true;
-  }
-
-  // 开始多目标响应流程（无懈可击响应后调用）
-  private startMultiTargetResponse(player: Player, card: Card): void {
-    // 获取所有需要响应的目标（除来源玩家外的所有存活玩家）
-    const targetPlayers = this.state.players.filter(p => p.id !== player.id && !p.isDead);
+    const seatOrder = new Map(this.state.players.map((p, index) => [p.id, index]));
+    const targetPlayers = this.state.players
+      .filter(p => p.id !== player.id && !p.isDead)
+      .sort((a, b) => (seatOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+        (seatOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER));
 
     if (targetPlayers.length === 0) {
       console.log(`【${card.name}】没有目标需要响应`);
       this.state.phase = GamePhase.PLAY;
 
-      // 触发监听器通知 UI 更新状态
       this.actionListeners.forEach(listener => listener({
         action: GameAction.PLAY_CARD,
         playerId: player.id,
@@ -1586,55 +1553,201 @@ export class GameEngine {
         logMessage: `【${card.name}】没有目标需要响应`,
       }));
 
-      return;
+      return true;
     }
 
-    // 确定需要的响应牌
-    const requiredResponse = card.name === SpellCardName.SAVAGE ? BasicCardName.ATTACK : BasicCardName.DODGE;
-    const responseType = card.name === SpellCardName.SAVAGE ? ResponseType.ATTACK : ResponseType.DODGE;
+    // 出牌瞬间通知 UI：目标按座位顺序展示
+    this.actionListeners.forEach(listener => listener({
+      action: GameAction.PLAY_CARD,
+      playerId: player.id,
+      cardId: card.id,
+      cardName: card.name,
+      targetIds: targetPlayers.map(p => p.id),
+    }));
 
-    console.log(`【${card.name}】开始多目标响应流程，需要${targetPlayers.length}个玩家响应`);
-
-    // 创建响应队列
-    const multiTargetQueue: { targetPlayerId: string; responded: boolean; result: boolean; responseCardId?: string }[] =
-      targetPlayers.map(p => ({
-        targetPlayerId: p.id,
-        responded: false,
-        result: false,
-      }));
-
-    // 创建多目标响应请求
     this.state.pendingResponse = {
       request: {
-        targetPlayerId: multiTargetQueue[0].targetPlayerId, // 第一个目标
+        targetPlayerId: player.id,
         sourcePlayerId: player.id,
         cardName: card.name,
-        responseCardName: requiredResponse,
-        damage: 1,
-        responseType: responseType,
+        responseCardName: SpellCardName.NULLIFICATION,
+        damage: 0,
+        responseType: ResponseType.NULLIFY,
+        nullifyTargetId: targetPlayers[0].id,
+        nullifyCount: 0,
+        nullifyRound: 0,
       },
       resolved: false,
       result: false,
-      multiTargetQueue: multiTargetQueue,
-      currentTargetIndex: 0,
-      sourcePlayerId: player.id,
+      multiTargetSpellState: {
+        sourcePlayerId: player.id,
+        card,
+        targetIds: targetPlayers.map(p => p.id),
+        currentIndex: 0,
+        respondedNames: [],
+        damagedNames: [],
+        nullifiedNames: [],
+      },
     };
 
-    // 进入响应阶段
+    this.state.phase = GamePhase.RESPONSE;
+    console.log(`${player.character.name} 使用【${card.name}】，等待 ${targetPlayers[0].character.name} 的无懈可击响应...`);
+    this.processAINullificationResponse(player, card);
+
+    return true;
+  }
+
+  // 南蛮入侵/万箭齐发：当前目标无懈可击未被抵消，进入该目标的杀/闪响应
+  private startMultiTargetResponseForTarget(
+    pendingResponse: PendingResponse,
+    target: Player,
+    card: Card
+  ): void {
+    const requiredResponse = card.name === SpellCardName.SAVAGE ? BasicCardName.ATTACK : BasicCardName.DODGE;
+    const responseType = card.name === SpellCardName.SAVAGE ? ResponseType.ATTACK : ResponseType.DODGE;
+
+    pendingResponse.request.targetPlayerId = target.id;
+    pendingResponse.request.responseType = responseType;
+    pendingResponse.request.responseCardName = requiredResponse;
+    pendingResponse.request.damage = 1;
+    pendingResponse.request.nullifyTargetId = undefined;
+    pendingResponse.request.nullifyPendingIds = undefined;
+    pendingResponse.request.nullifyLastPlayerId = undefined;
+    pendingResponse.multiTargetQueue = [{ targetPlayerId: target.id, responded: false, result: false }];
+    pendingResponse.currentTargetIndex = 0;
+    pendingResponse.resolved = false;
+    pendingResponse.result = false;
+    pendingResponse.responseCardId = undefined;
     this.state.phase = GamePhase.RESPONSE;
 
-    // 处理第一个目标的响应
-    const firstTarget = this.state.players.find(p => p.id === multiTargetQueue[0].targetPlayerId);
-    if (firstTarget) {
-      if (firstTarget.isAI) {
-        this.processAIResponse(firstTarget);
-      } else if (responseType === ResponseType.DODGE && EquipmentManager.canTriggerBaGua(firstTarget)) {
-        // 人类玩家装备八卦阵，触发判定
-        console.log(`${firstTarget.character.name} 装备【八卦阵】，触发判定`);
-        setTimeout(() => {
-          this.triggerBaGuaJudgment(firstTarget);
-        }, 500);
+    console.log(`【${card.name}】${target.character.name} 需要打出【${requiredResponse}】响应`);
+
+    // 通知 UI 进入该目标的响应阶段
+    this.actionListeners.forEach(listener => listener({
+      action: GameAction.RESPONSE,
+      playerId: target.id,
+    }));
+
+    if (target.isAI) {
+      this.processAIResponse(target);
+    } else if (responseType === ResponseType.DODGE && EquipmentManager.canTriggerBaGua(target)) {
+      console.log(`${target.character.name} 装备【八卦阵】，触发判定`);
+      setTimeout(() => {
+        this.triggerBaGuaJudgment(target);
+      }, 500);
+    }
+  }
+
+  // 当前目标无懈可击结算完成后，进入下一个目标或结束整个多目标锦囊
+  private advanceMultiTargetSpell(pendingResponse: PendingResponse): void {
+    const spellState = pendingResponse.multiTargetSpellState;
+    if (!spellState) return;
+
+    // 找到下一个存活目标
+    let nextIndex = spellState.currentIndex + 1;
+    while (nextIndex < spellState.targetIds.length) {
+      const candidate = this.state.players.find(p => p.id === spellState.targetIds[nextIndex]);
+      if (candidate && !candidate.isDead) break;
+      nextIndex += 1;
+    }
+
+    if (nextIndex >= spellState.targetIds.length) {
+      this.finishMultiTargetSpell(pendingResponse);
+      return;
+    }
+
+    spellState.currentIndex = nextIndex;
+    const nextTarget = this.state.players.find(p => p.id === spellState.targetIds[nextIndex]);
+    if (!nextTarget) {
+      this.finishMultiTargetSpell(pendingResponse);
+      return;
+    }
+
+    // 重置为下一个目标的无懈可击请求
+    pendingResponse.request.responseType = ResponseType.NULLIFY;
+    pendingResponse.request.responseCardName = SpellCardName.NULLIFICATION;
+    pendingResponse.request.targetPlayerId = '';
+    pendingResponse.request.nullifyTargetId = nextTarget.id;
+    pendingResponse.request.nullifyCount = 0;
+    pendingResponse.request.nullifyRound = 0;
+    pendingResponse.request.nullifyPendingIds = undefined;
+    pendingResponse.request.nullifyLastPlayerId = undefined;
+    pendingResponse.request.damage = 0;
+    pendingResponse.multiTargetQueue = undefined;
+    pendingResponse.currentTargetIndex = undefined;
+    pendingResponse.resolved = false;
+    pendingResponse.result = false;
+    pendingResponse.responseCardId = undefined;
+    this.state.phase = GamePhase.RESPONSE;
+
+    console.log(`【${spellState.card.name}】下一个目标: ${nextTarget.character.name}，等待无懈可击响应...`);
+
+    const source = this.state.players.find(p => p.id === spellState.sourcePlayerId);
+    setTimeout(() => {
+      if (this.state.pendingResponse !== pendingResponse || pendingResponse.resolved) return;
+      this.processAINullificationResponse(source ?? nextTarget, spellState.card);
+    }, GAME_CONFIG.AI.ACTION_DELAY);
+  }
+
+  // 当前目标的无懈可击链结算：被抵消则跳过该目标，否则进入其杀/闪响应
+  private finishMultiTargetNullifyTarget(pendingResponse: PendingResponse, nullifyCount: number): void {
+    const spellState = pendingResponse.multiTargetSpellState;
+    if (!spellState) return;
+
+    const target = this.state.players.find(p => p.id === spellState.targetIds[spellState.currentIndex]);
+
+    if (target) {
+      if (nullifyCount % 2 === 1) {
+        // 该目标被无懈可击抵消，不需要再打出杀/闪
+        spellState.nullifiedNames.push(target.character.name);
+        const logMessage = `${target.character.name} 的【${spellState.card.name}】被无懈可击抵消`;
+        console.log(logMessage);
+        this.actionListeners.forEach(listener => listener({
+          action: GameAction.PLAY_CARD,
+          playerId: spellState.sourcePlayerId,
+          cardId: '',
+          cardName: SpellCardName.NULLIFICATION,
+          targetIds: [target.id],
+          isResponse: true,
+          logMessage,
+        }));
+
+        this.advanceMultiTargetSpell(pendingResponse);
+        return;
       }
+
+      this.startMultiTargetResponseForTarget(pendingResponse, target, spellState.card);
+      return;
+    }
+
+    this.advanceMultiTargetSpell(pendingResponse);
+  }
+
+  // 多目标锦囊全部结算完成
+  private finishMultiTargetSpell(pendingResponse: PendingResponse): void {
+    const spellState = pendingResponse.multiTargetSpellState;
+    if (!spellState) return;
+
+    const cardName = spellState.card.name;
+    console.log(`【${cardName}】所有目标结算完毕`);
+
+    this.state.pendingResponse = undefined;
+    this.state.phase = GamePhase.PLAY;
+
+    this.actionListeners.forEach(listener => listener({
+      action: GameAction.PLAY_CARD,
+      playerId: spellState.sourcePlayerId,
+      cardId: '',
+      cardName,
+      targetIds: [],
+      isResponse: false,
+      logMessage: `【${cardName}】结算完成`,
+    }));
+
+    const sourcePlayer = this.state.players.find(p => p.id === spellState.sourcePlayerId);
+    if (sourcePlayer && !sourcePlayer.isAI) {
+      console.log(`【${cardName}】由人类玩家使用，继续游戏流程`);
+      this.processTurn();
     }
   }
 
@@ -3521,6 +3634,12 @@ export class GameEngine {
       }));
     }
 
+    // 逐目标结算流程：记录本目标的响应结果
+    if (pendingResponse.multiTargetSpellState && targetPlayer) {
+      const spellState = pendingResponse.multiTargetSpellState;
+      (result ? spellState.respondedNames : spellState.damagedNames).push(targetPlayer.character.name);
+    }
+
     // 检查是否还有下一个目标需要响应
     const nextIndex = currentIndex + 1;
     if (nextIndex < queue.length) {
@@ -3561,6 +3680,12 @@ export class GameEngine {
       // 检查游戏是否已经结束（多目标响应过程中可能导致玩家死亡）
       if (this.state.phase === GamePhase.GAME_OVER) {
         console.log('游戏已结束，不继续多目标响应流程');
+        return true;
+      }
+
+      // 逐目标结算流程：本目标响应完毕，继续下一个目标（无懈可击 → 杀/闪）
+      if (pendingResponse.multiTargetSpellState) {
+        this.advanceMultiTargetSpell(pendingResponse);
         return true;
       }
 
@@ -4334,6 +4459,12 @@ export class GameEngine {
     // 铁索连环：逐目标结算，当前目标的响应结束后继续下一个目标
     if (pendingResponse.ironChainState) {
       this.finishIronChainTarget(pendingResponse, nullifyCount);
+      return;
+    }
+
+    // 南蛮入侵/万箭齐发：逐目标结算，当前目标被抵消则跳过，否则进入杀/闪响应
+    if (pendingResponse.multiTargetSpellState) {
+      this.finishMultiTargetNullifyTarget(pendingResponse, nullifyCount);
       return;
     }
 
