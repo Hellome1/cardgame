@@ -202,6 +202,17 @@ export interface FireAttackState {
   isSelfFireAttack?: boolean;  // 是否是自己火攻自己
 }
 
+// 铁索连环逐目标结算状态（每个目标各有无懈可击响应时机）
+export interface IronChainState {
+  sourcePlayerId: string;      // 使用者ID
+  card: Card;                  // 铁索连环牌（后续目标响应时复用牌名/ID）
+  targetIds: string[];         // 目标ID，已按座位顺序排序
+  currentIndex: number;        // 当前结算的目标索引
+  chainedNames: string[];      // 进入连环状态的角色名
+  unchainedNames: string[];    // 解除连环状态的角色名
+  nullifiedNames: string[];    // 被无懈可击抵消的目标角色名
+}
+
 // 待处理的响应
 export interface PendingResponse {
   request: ResponseRequest;
@@ -216,6 +227,8 @@ export interface PendingResponse {
   duelState?: DuelState;        // 决斗状态
   // 火攻相关字段
   fireAttackState?: FireAttackState;  // 火攻状态
+  // 铁索连环逐目标结算状态
+  ironChainState?: IronChainState;
   // 造成此响应所对应伤害的源牌（奸雄：受到伤害后获得此牌）
   sourceCard?: Card;
 }

@@ -1943,6 +1943,7 @@ export const GameBoard: React.FC = () => {
                   onClick={() => handlePlayerClick(player.id)}
                   setRef={setPlayerRef(player.id)}
                   responseTimer={sharedResponseTimer}
+                  seatNumber={index + 2}
                 />
               );
             })}
@@ -2069,6 +2070,7 @@ export const GameBoard: React.FC = () => {
                 setRef={setPlayerRef(humanPlayer.id)}
                 gamePhase={gameState.phase}
                 responseTimer={sharedResponseTimer}
+                seatNumber={1}
               />
 
               {/* 托管状态：由 AI 接管，点击可取消 */}

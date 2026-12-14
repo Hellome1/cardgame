@@ -23,6 +23,7 @@ interface PlayerAvatarProps {
   setRef?: (el: HTMLElement | null) => void;
   gamePhase?: GamePhase;  // 当前游戏阶段
   responseTimer?: { timeLeft: number; maxTime: number } | null;  // 无懈可击响应阶段的共享计时条
+  seatNumber?: number;  // 座位顺序（从 1 开始，用于牌桌顺序提示）
 }
 
 export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
@@ -38,6 +39,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   setRef,
   gamePhase,
   responseTimer,
+  seatNumber,
 }) => {
   // 双击武将牌查看技能详情
   const [showSkillDetail, setShowSkillDetail] = useState(false);
@@ -308,6 +310,17 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
         {/* 右下角「将」字角标，参考手游卡面（不占整行） */}
         <div className="player-card-type" aria-hidden>将</div>
       </div>
+
+      {/* 座位顺序 - 武将牌下方，按此顺序行动 */}
+      {seatNumber !== undefined && (
+        <div
+          className="player-seat-badge"
+          data-ui={`player.seat:${player.id}`}
+          title="座位顺序：按此顺序行动"
+        >
+          座位 {seatNumber}
+        </div>
+      )}
 
       {/* 无懈可击响应阶段 - 武将牌下方的共享计时条（细黄色，宽度与武将牌一致） */}
       {responseTimer && responseTimer.maxTime > 0 && (

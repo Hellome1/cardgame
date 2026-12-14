@@ -394,7 +394,7 @@
   top: 46%;
   height: 24px;
   transform: translateY(-50%);
-  background-image: url('/chains/variants/chain_spell.png?v=1');
+  background-image: url('/chains/variants/chain_spell.png?v=4');
   background-repeat: no-repeat;
   background-position: center;
   background-size: 100% 100%;
@@ -686,6 +686,23 @@
   flex-direction: column;
   align-items: flex-start;
   position: relative;
+}
+
+/* 座位顺序 - 武将牌下方的金色小铭牌，按此顺序行动 */
+.player-seat-badge {
+  align-self: center;
+  margin-top: 4px;
+  padding: 1px 8px;
+  font-size: 11px;
+  line-height: 15px;
+  letter-spacing: 1px;
+  color: #f0d79a;
+  background: rgba(10, 8, 5, 0.72);
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  border-radius: 9px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+  user-select: none;
 }
 
 /* 无懈可击响应阶段 - 武将牌下方的共享计时条（细黄色，宽度与武将牌一致） */

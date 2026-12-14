@@ -106,7 +106,7 @@ export const ResourcePreview: React.FC<ResourcePreviewProps> = ({ onClose }) => 
                         <span
                           className="chain-image"
                           style={{
-                            backgroundImage: `url(${variant.src}?v=1)`,
+                            backgroundImage: `url(${variant.src}?v=4)`,
                             ...(variant.height ? { height: variant.height } : {}),
                           }}
                         />

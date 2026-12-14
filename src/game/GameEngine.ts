@@ -1,7 +1,7 @@
 import {
   GameState, Player, Identity, GamePhase, Gender,
   ActionRequest, GameAction, Card, CardType, CardSuit, CardColor, BasicCardName, SpellCardName, ResponseType,
-  DuelState
+  DuelState, PendingResponse
 } from '../types/game';
 import { CardManager, setDeckLogCallback, logDeckState } from './CardManager';
 import { CardDealer } from './CardDealer';
@@ -1469,6 +1469,11 @@ export class GameEngine {
       return this.executeMultiTargetSpell(player, card);
     }
 
+    // 铁索连环：按座位顺序逐个目标结算，每个目标各有无懈可击响应时机
+    if (card.name === SpellCardName.IRON_CHAIN) {
+      return this.executeIronChainSpell(player, card, targets);
+    }
+
     // 延时锦囊牌（兵粮寸断、乐不思蜀、闪电）在使用时直接生效，放置到判定区
     // 无懈可击的时机是在判定阶段开始前，而不是使用时
     if (card.name === SpellCardName.SUPPLY_SHORTAGE ||
@@ -1630,6 +1635,164 @@ export class GameEngine {
           this.triggerBaGuaJudgment(firstTarget);
         }, 500);
       }
+    }
+  }
+
+  // 铁索连环：目标按座位顺序排列，逐个目标结算并分别给一次无懈可击响应时机
+  private executeIronChainSpell(player: Player, card: Card, targets: Player[]): boolean {
+    const seatOrder = new Map(this.state.players.map((p, index) => [p.id, index]));
+    const chainTargets = targets
+      .filter(t => t && !t.isDead)
+      .sort((a, b) => (seatOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+        (seatOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+
+    if (chainTargets.length === 0 || chainTargets.length > 2) {
+      console.log('【铁索连环】目标数量无效');
+      return false;
+    }
+
+    // 出牌瞬间先通知 UI：展示打出的铁索连环与"使用者 → 目标（按座位顺序）"
+    this.actionListeners.forEach(listener => listener({
+      action: GameAction.PLAY_CARD,
+      playerId: player.id,
+      cardId: card.id,
+      cardName: card.name,
+      targetIds: chainTargets.map(t => t.id),
+    }));
+
+    this.state.pendingResponse = {
+      request: {
+        targetPlayerId: player.id,
+        sourcePlayerId: player.id,
+        cardName: card.name,
+        responseCardName: SpellCardName.NULLIFICATION,
+        damage: 0,
+        responseType: ResponseType.NULLIFY,
+        nullifyTargetId: chainTargets[0].id,
+        nullifyCount: 0,
+        nullifyRound: 0,
+      },
+      resolved: false,
+      result: false,
+      ironChainState: {
+        sourcePlayerId: player.id,
+        card,
+        targetIds: chainTargets.map(t => t.id),
+        currentIndex: 0,
+        chainedNames: [],
+        unchainedNames: [],
+        nullifiedNames: [],
+      },
+    };
+
+    this.state.phase = GamePhase.RESPONSE;
+    console.log(`${player.character.name} 使用【铁索连环】，等待 ${chainTargets[0].character.name} 的无懈可击响应...`);
+    this.processAINullificationResponse(player, card);
+
+    return true;
+  }
+
+  // 结算铁索连环当前目标：被抵消则跳过，未被抵消则切换连环状态；随后进入下一个目标
+  private finishIronChainTarget(pendingResponse: PendingResponse, nullifyCount: number): void {
+    const chainState = pendingResponse.ironChainState;
+    if (!chainState) return;
+
+    const source = this.state.players.find(p => p.id === chainState.sourcePlayerId);
+    const target = this.state.players.find(p => p.id === chainState.targetIds[chainState.currentIndex]);
+
+    if (target) {
+      if (nullifyCount % 2 === 1) {
+        // 该目标被无懈可击抵消，不改变其连环状态
+        chainState.nullifiedNames.push(target.character.name);
+        const logMessage = `${target.character.name} 的【铁索连环】被无懈可击抵消，不改变连环状态`;
+        console.log(logMessage);
+        this.actionListeners.forEach(listener => listener({
+          action: GameAction.PLAY_CARD,
+          playerId: chainState.sourcePlayerId,
+          cardId: '',
+          cardName: SpellCardName.NULLIFICATION,
+          targetIds: [target.id],
+          isResponse: true,
+          logMessage,
+        }));
+      } else {
+        const wasChained = !!target.isChained;
+        target.isChained = !wasChained;
+        const resultText = wasChained ? '解除连环状态' : '进入连环状态';
+        (wasChained ? chainState.unchainedNames : chainState.chainedNames).push(target.character.name);
+        console.log(`【铁索连环】${target.character.name} ${resultText}`);
+        this.actionListeners.forEach(listener => listener({
+          action: GameAction.PLAY_CARD,
+          playerId: chainState.sourcePlayerId,
+          cardId: '',
+          cardName: SpellCardName.IRON_CHAIN,
+          targetIds: [target.id],
+          isEffectResult: true,
+          logMessage: `${target.character.name} ${resultText}`,
+        }));
+      }
+    }
+
+    chainState.currentIndex += 1;
+
+    if (chainState.currentIndex < chainState.targetIds.length) {
+      // 间隔后再进入下一个目标的无懈可击响应阶段
+      const nextTargetId = chainState.targetIds[chainState.currentIndex];
+      setTimeout(() => {
+        if (this.state.pendingResponse !== pendingResponse || pendingResponse.resolved) return;
+        const nextTarget = this.state.players.find(p => p.id === nextTargetId);
+        if (!nextTarget) return;
+
+        // 重置无懈可击连锁状态，针对下一个目标重新询问
+        pendingResponse.request.nullifyTargetId = nextTargetId;
+        pendingResponse.request.nullifyCount = 0;
+        pendingResponse.request.nullifyRound = 0;
+        pendingResponse.request.nullifyPendingIds = undefined;
+        pendingResponse.request.nullifyLastPlayerId = undefined;
+        pendingResponse.resolved = false;
+        pendingResponse.result = false;
+        this.state.phase = GamePhase.RESPONSE;
+
+        console.log(`${source?.character.name ?? ''} 使用【铁索连环】，等待 ${nextTarget.character.name} 的无懈可击响应...`);
+        this.processAINullificationResponse(source ?? nextTarget, chainState.card);
+      }, GAME_CONFIG.AI.ACTION_DELAY);
+      return;
+    }
+
+    // 所有目标结算完成：汇总日志并回到出牌阶段
+    const effectParts: string[] = [];
+    if (chainState.chainedNames.length > 0) {
+      effectParts.push(`${chainState.chainedNames.join('、')} 进入连环状态`);
+    }
+    if (chainState.unchainedNames.length > 0) {
+      effectParts.push(`${chainState.unchainedNames.join('、')} 解除连环状态`);
+    }
+    if (chainState.nullifiedNames.length > 0) {
+      effectParts.push(`${chainState.nullifiedNames.join('、')} 被无懈可击抵消`);
+    }
+
+    const sourceName = source?.character.name ?? '';
+    const summary = effectParts.length > 0
+      ? `${sourceName} 使用【铁索连环】，${effectParts.join('，')}`
+      : `${sourceName} 使用【铁索连环】，全部目标被无懈可击抵消`;
+    console.log(summary);
+
+    this.state.pendingResponse = undefined;
+    this.state.phase = GamePhase.PLAY;
+
+    this.actionListeners.forEach(listener => listener({
+      action: GameAction.PLAY_CARD,
+      playerId: chainState.sourcePlayerId,
+      cardId: '',
+      cardName: SpellCardName.IRON_CHAIN,
+      targetIds: [],
+      isEffectResult: true,
+      logMessage: summary,
+    }));
+
+    // 与普通锦囊结算完成后一致：人类玩家继续当前回合
+    if (source && !source.isAI && this.getCurrentPlayer().id === source.id) {
+      this.processTurn();
     }
   }
 
@@ -4167,6 +4330,12 @@ export class GameEngine {
     if (!pendingResponse) return;
     const request = pendingResponse.request;
     const nullifyCount = request.nullifyCount ?? 0;
+
+    // 铁索连环：逐目标结算，当前目标的响应结束后继续下一个目标
+    if (pendingResponse.ironChainState) {
+      this.finishIronChainTarget(pendingResponse, nullifyCount);
+      return;
+    }
 
     if (nullifyCount % 2 === 1) {
       // 奇数层无懈可击：锦囊牌被抵消
