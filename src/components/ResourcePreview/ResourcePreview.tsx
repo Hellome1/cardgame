@@ -93,8 +93,8 @@ export const ResourcePreview: React.FC<ResourcePreviewProps> = ({ onClose }) => 
                   </div>
                 </div>
                 <figcaption>
-                  <span className="card-skin-name">当前使用 · 标准古铜</span>
-                  <span className="card-skin-desc">大小环交替 · 卡高 46% 横绑</span>
+                  <span className="card-skin-name">当前使用 · 黑铁重链</span>
+                  <span className="card-skin-desc">锦囊原画同材质 · 卡高 46% 横绑</span>
                 </figcaption>
               </figure>
               {CHAIN_VARIANTS.map((variant) => (

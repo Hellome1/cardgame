@@ -386,15 +386,15 @@
   pointer-events: none;
 }
 
-/* 铁索素材：大小环交替的古铜铁链，紧勒在卡面，卡高 46% 处横绑 */
+/* 铁索素材：锦囊原画同风格的黑铁重链，紧勒在卡面，卡高 46% 处横绑 */
 .chain-image {
   position: absolute;
   left: -3px;
   right: -3px;
   top: 46%;
-  height: 20px;
+  height: 24px;
   transform: translateY(-50%);
-  background-image: url('/chains/chain_bound.png?v=1');
+  background-image: url('/chains/variants/chain_spell.png?v=1');
   background-repeat: no-repeat;
   background-position: center;
   background-size: 100% 100%;
