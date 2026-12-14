@@ -1410,6 +1410,7 @@ export const GameBoard: React.FC = () => {
         SpellCardName.SAVAGE,    // 南蛮入侵
         SpellCardName.ARCHERY,   // 万箭齐发
         SpellCardName.PEACH_GARDEN, // 桃园结义
+        SpellCardName.NULLIFICATION, // 无懈可击（响应牌，不能指定玩家）
       ];
       if (noTargetSpells.includes(selectedCard.name as SpellCardName)) {
         return false; // 这些牌不需要选择目标
@@ -1457,6 +1458,7 @@ export const GameBoard: React.FC = () => {
         SpellCardName.SAVAGE,    // 南蛮入侵
         SpellCardName.ARCHERY,   // 万箭齐发
         SpellCardName.PEACH_GARDEN, // 桃园结义
+        SpellCardName.NULLIFICATION, // 无懈可击（响应牌，不能指定玩家）
       ];
       if (noTargetSpells.includes(selectedCard.name as SpellCardName)) {
         return false;
@@ -1732,6 +1734,9 @@ export const GameBoard: React.FC = () => {
 
     // 离间模式：任意手牌都可以选为弃置牌
     if (lijianMode) return true;
+
+    // 无懈可击是响应牌，出牌阶段不能选中，也不能作为出牌目标
+    if (card.name === SpellCardName.NULLIFICATION) return false;
 
     // 检查是否是"杀"卡牌（包括普通杀、雷杀、火杀）
     const isAttackCard = card.type === CardType.BASIC &&
@@ -2774,6 +2779,22 @@ export const GameBoard: React.FC = () => {
                     <feMergeNode in="SourceGraphic" />
                   </feMerge>
                 </filter>
+                {/* 每条线一个渐变：起点（使用者）较浅，终点（目标）颜色逐渐加深 */}
+                {linePositions.map((pos, index) => (
+                  <linearGradient
+                    key={`card-animation-gradient-${index}`}
+                    id={`card-animation-gradient-${index}`}
+                    gradientUnits="userSpaceOnUse"
+                    x1={pos.start.x}
+                    y1={pos.start.y}
+                    x2={pos.end.x}
+                    y2={pos.end.y}
+                  >
+                    <stop offset="0%" stopColor="#ffe98a" stopOpacity={0.75} />
+                    <stop offset="55%" stopColor="#ffd700" stopOpacity={0.9} />
+                    <stop offset="100%" stopColor="#8a5a00" stopOpacity={1} />
+                  </linearGradient>
+                ))}
               </defs>
 
               {/* 多条细黄色线条 - 从使用者武将牌外指向目标武将牌（支持多目标） */}
@@ -2784,7 +2805,7 @@ export const GameBoard: React.FC = () => {
                   y1={pos.start.y}
                   x2={pos.end.x}
                   y2={pos.end.y}
-                  stroke="#ffd700"
+                  stroke={`url(#card-animation-gradient-${index})`}
                   strokeWidth={2}
                   strokeLinecap="round"
                   className="card-animation-line"

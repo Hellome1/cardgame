@@ -778,56 +778,84 @@ export const useGameStore = create<GameStore>((set, get) => ({
           });
         }
         break;
-      case 'response':
-        // 响应阶段超时，视为放弃操作（不响应）
+      case 'response': {
         // 检查是否还在响应阶段（可能已经被处理了）
         const currentState = get().gameState;
-        if (currentState?.phase === 'response' && currentState?.pendingResponse) {
-          const pendingResponse = currentState.pendingResponse;
-          
-          // 火攻特殊处理
-          if (pendingResponse.request.responseType === ResponseType.FIRE_ATTACK && pendingResponse.fireAttackState) {
-            const { waitingForTarget, targetId, sourceId } = pendingResponse.fireAttackState;
-            
-            if (waitingForTarget) {
-              // 火攻第一阶段超时：目标未亮牌，由AI自动选择一张牌亮出
-              console.log('火攻第一阶段超时，目标未选择亮牌，由AI自动选择');
-              const targetPlayer = currentState.players.find(p => p.id === targetId);
-              if (targetPlayer && targetPlayer.handCards.length > 0) {
-                // AI自动选择第一张手牌亮出
-                const autoSelectedCard = targetPlayer.handCards[0];
-                console.log(`AI自动为 ${targetPlayer.character.name} 选择展示【${autoSelectedCard.name}】`);
-                engine.handleFireAttackTargetSelect(targetId, autoSelectedCard.id);
-                // 更新游戏状态
-                set({ gameState: engine.getState() });
-                
-                // 为火攻使用者启动新的计时器（第二阶段）
-                setTimeout(() => {
-                  const updatedState = get().gameState;
-                  if (updatedState?.phase === 'response' && 
-                      updatedState?.pendingResponse?.request.responseType === ResponseType.FIRE_ATTACK &&
-                      !updatedState?.pendingResponse?.fireAttackState?.waitingForTarget) {
-                    console.log('火攻第二阶段：为火攻使用者启动计时器');
-                    get().startTimer(8);
-                  }
-                }, 500);
-              }
-            } else {
-              // 火攻第二阶段超时：火攻使用者未选择弃牌，视为放弃
-              console.log('火攻第二阶段超时，火攻使用者未选择弃牌，视为放弃');
-              engine.respondToFireAttack(sourceId);
+        if (!currentState || currentState.phase !== 'response' || !currentState.pendingResponse) {
+          console.log('响应阶段已结束，无需处理超时');
+          break;
+        }
+
+        const pendingResponse = currentState.pendingResponse;
+        const request = pendingResponse.request;
+        const humanPlayer = currentState.players[0];
+        const humanId = humanPlayer?.id;
+
+        // 判断本次响应是否轮到人类玩家（无懈可击为多名玩家同时响应）
+        let expectedResponderId: string | undefined;
+        if (request.responseType === ResponseType.NULLIFY) {
+          expectedResponderId = request.nullifyPendingIds
+            ? (humanId && request.nullifyPendingIds.includes(humanId) ? humanId : undefined)
+            : request.targetPlayerId;
+        } else if (pendingResponse.duelState) {
+          expectedResponderId = pendingResponse.duelState.currentTurnId;
+        } else if (request.responseType === ResponseType.FIRE_ATTACK && pendingResponse.fireAttackState) {
+          expectedResponderId = pendingResponse.fireAttackState.waitingForTarget
+            ? pendingResponse.fireAttackState.targetId
+            : pendingResponse.fireAttackState.sourceId;
+        } else {
+          expectedResponderId = request.targetPlayerId;
+        }
+
+        // 与出牌阶段保持一致：第一次超时进入托管，由 AI 接管本次响应
+        if (humanPlayer && !humanPlayer.isDead && !humanPlayer.isAI && humanId && expectedResponderId === humanId) {
+          console.log('响应阶段超时，进入托管，由 AI 接管本次响应');
+          get().enterTrusteeship();
+          engine.processTrusteeshipResponse(humanId);
+          return;
+        }
+
+        // 火攻特殊处理
+        if (request.responseType === ResponseType.FIRE_ATTACK && pendingResponse.fireAttackState) {
+          const { waitingForTarget, targetId, sourceId } = pendingResponse.fireAttackState;
+
+          if (waitingForTarget) {
+            // 火攻第一阶段超时：目标未亮牌，由AI自动选择一张牌亮出
+            console.log('火攻第一阶段超时，目标未选择亮牌，由AI自动选择');
+            const targetPlayer = currentState.players.find(p => p.id === targetId);
+            if (targetPlayer && targetPlayer.handCards.length > 0) {
+              // AI自动选择第一张手牌亮出
+              const autoSelectedCard = targetPlayer.handCards[0];
+              console.log(`AI自动为 ${targetPlayer.character.name} 选择展示【${autoSelectedCard.name}】`);
+              engine.handleFireAttackTargetSelect(targetId, autoSelectedCard.id);
               // 更新游戏状态
               set({ gameState: engine.getState() });
+
+              // 为火攻使用者启动新的计时器（第二阶段）
+              setTimeout(() => {
+                const updatedState = get().gameState;
+                if (updatedState?.phase === 'response' &&
+                    updatedState?.pendingResponse?.request.responseType === ResponseType.FIRE_ATTACK &&
+                    !updatedState?.pendingResponse?.fireAttackState?.waitingForTarget) {
+                  console.log('火攻第二阶段：为火攻使用者启动计时器');
+                  get().startTimer(8);
+                }
+              }, 500);
             }
           } else {
-            // 其他响应阶段超时，视为放弃操作
-            console.log('响应阶段超时，视为放弃操作');
-            get().respondToAttack();
+            // 火攻第二阶段超时：火攻使用者未选择弃牌，视为放弃
+            console.log('火攻第二阶段超时，火攻使用者未选择弃牌，视为放弃');
+            engine.respondToFireAttack(sourceId);
+            // 更新游戏状态
+            set({ gameState: engine.getState() });
           }
         } else {
-          console.log('响应阶段已结束，无需处理超时');
+          // 其他响应阶段超时，视为放弃操作
+          console.log('响应阶段超时，视为放弃操作');
+          get().respondToAttack();
         }
         break;
+      }
     }
 
     set({ isTimerRunning: false });

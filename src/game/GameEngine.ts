@@ -336,7 +336,9 @@ export class GameEngine {
     this.aiPlayBudgetMs = playBudgetMs && playBudgetMs > 0 ? playBudgetMs : null;
     this.aiPlayDeadline = null;
     // 开启托管时，若正处于该玩家的操作阶段，立即由 AI 接管
+    // 响应阶段交由 processTrusteeshipResponse 处理，避免重复安排 AI 响应
     if (this.state.phase !== GamePhase.GAME_OVER &&
+        this.state.phase !== GamePhase.RESPONSE &&
         this.getCurrentPlayer().id === playerId) {
       this.processTurn();
     }
@@ -350,6 +352,52 @@ export class GameEngine {
   // AI 出牌时间是否已用完（托管接管时使用）
   isAIPlayTimeUp(): boolean {
     return this.aiPlayDeadline !== null && Date.now() >= this.aiPlayDeadline;
+  }
+
+  // 托管接管：让 AI 接手该玩家当前待处理的响应（响应阶段超时进入托管时调用）
+  processTrusteeshipResponse(playerId: string): void {
+    const pendingResponse = this.state.pendingResponse;
+    if (!pendingResponse || pendingResponse.resolved || this.state.phase !== GamePhase.RESPONSE) return;
+
+    const player = this.state.players.find(p => p.id === playerId);
+    if (!player || player.isDead || !player.isAI) return;
+
+    const request = pendingResponse.request;
+    const round = request.nullifyRound;
+
+    // 无懈可击：本轮所有玩家同时响应，让 AI 按策略表态
+    if (request.responseType === ResponseType.NULLIFY) {
+      if (request.nullifyPendingIds?.includes(playerId) && round !== undefined) {
+        this.scheduleNullificationDecision(playerId, pendingResponse, round);
+      }
+      return;
+    }
+
+    // 决斗：由当前轮到的玩家出杀
+    if (pendingResponse.duelState) {
+      if (pendingResponse.duelState.currentTurnId === playerId) {
+        this.processDuelResponse(player);
+      }
+      return;
+    }
+
+    // 火攻：第一阶段目标选牌，第二阶段使用者决定是否弃牌
+    if (request.responseType === ResponseType.FIRE_ATTACK && pendingResponse.fireAttackState) {
+      const fireAttackState = pendingResponse.fireAttackState;
+      if (fireAttackState.waitingForTarget) {
+        if (fireAttackState.targetId === playerId) {
+          this.processAIFireAttackTargetSelect(player);
+        }
+      } else if (fireAttackState.sourceId === playerId && fireAttackState.shownCard) {
+        this.processAIFireAttackResponse(player, fireAttackState.shownCard.suit);
+      }
+      return;
+    }
+
+    // 普通响应（闪/杀等）
+    if (request.targetPlayerId === playerId) {
+      this.processAIResponse(player);
+    }
   }
 
   // 获取从当前玩家开始的玩家顺序（用于五谷丰登等牌）
@@ -2977,6 +3025,10 @@ export class GameEngine {
       // 没有同花色手牌，火攻结束
       console.log(`${sourcePlayer.character.name} 没有 ${selectedCard.suit} 花色的手牌，无法造成伤害`);
 
+      // 先清除火攻状态，确保前端收到的是已回到出牌阶段的最新状态
+      this.state.pendingResponse = undefined;
+      this.state.phase = GamePhase.PLAY;
+
       // 通知前端
       this.actionListeners.forEach(listener => listener({
         action: GameAction.PLAY_CARD,
@@ -2987,10 +3039,6 @@ export class GameEngine {
         isEffectResult: true,
         fireAttackShownCard: selectedCard,
       }));
-
-      // 清除火攻状态，返回出牌阶段
-      this.state.pendingResponse = undefined;
-      this.state.phase = GamePhase.PLAY;
 
       return true;
     }
@@ -3221,40 +3269,51 @@ export class GameEngine {
     pendingIds.forEach(id => {
       const aiPlayer = this.state.players.find(p => p.id === id);
       if (!aiPlayer || !aiPlayer.isAI) return;
-
-      this.timers.set(() => {
-        const currentPending = this.state.pendingResponse;
-        if (!currentPending || currentPending !== pendingResponse || currentPending.resolved) return;
-        const currentRequest = currentPending.request;
-        // 轮次已变化或该玩家已不在本轮名单，说明本轮已结束
-        if (currentRequest.nullifyRound !== round) return;
-        if (!currentRequest.nullifyPendingIds?.includes(id)) return;
-
-        const nullificationCard = aiPlayer.handCards.find(c => c.name === SpellCardName.NULLIFICATION);
-        if (!nullificationCard) {
-          this.declineNullification(id);
-          return;
-        }
-
-        const sourcePlayer = this.state.players.find(p => p.id === currentRequest.sourcePlayerId);
-        const spellCard = this.findSpellCardByName(currentRequest.cardName) ||
-          ({ name: currentRequest.cardName, type: CardType.SPELL, suit: '' as CardSuit, number: 0, id: '', description: '', color: CardColor.BLACK } as Card);
-
-        // 偶数层：决策是否抵消锦囊；奇数层：决策是否反无懈
-        const nullifyCount = currentRequest.nullifyCount ?? 0;
-        const shouldUse = nullifyCount % 2 === 0
-          ? this.shouldUseNullification(aiPlayer, sourcePlayer || aiPlayer, spellCard)
-          : this.shouldCounterNullification(aiPlayer);
-
-        if (shouldUse) {
-          console.log(`AI ${aiPlayer.character.name} 打出【无懈可击】${nullifyCount % 2 === 0 ? `抵消【${currentRequest.cardName}】` : '抵消上一张无懈可击'}`);
-          this.respondToNullification(id, nullificationCard.id);
-        } else {
-          this.declineNullification(id);
-        }
-      }, GAME_CONFIG.AI.ACTION_DELAY);
+      this.scheduleNullificationDecision(id, pendingResponse, round);
     });
     // 人类玩家：等待 UI 响应，8 秒计时超时视为放弃
+  }
+
+  // 安排单个玩家按 AI 策略完成本轮无懈可击决策（AI 玩家与托管接管共用）
+  private scheduleNullificationDecision(
+    playerId: string,
+    pendingResponse: PendingResponse,
+    round: number
+  ): void {
+    this.timers.set(() => {
+      const currentPending = this.state.pendingResponse;
+      if (!currentPending || currentPending !== pendingResponse || currentPending.resolved) return;
+      const currentRequest = currentPending.request;
+      // 轮次已变化或该玩家已不在本轮名单，说明本轮已结束
+      if (currentRequest.nullifyRound !== round) return;
+      if (!currentRequest.nullifyPendingIds?.includes(playerId)) return;
+
+      const aiPlayer = this.state.players.find(p => p.id === playerId);
+      if (!aiPlayer) return;
+
+      const nullificationCard = aiPlayer.handCards.find(c => c.name === SpellCardName.NULLIFICATION);
+      if (!nullificationCard) {
+        this.declineNullification(playerId);
+        return;
+      }
+
+      const sourcePlayer = this.state.players.find(p => p.id === currentRequest.sourcePlayerId);
+      const spellCard = this.findSpellCardByName(currentRequest.cardName) ||
+        ({ name: currentRequest.cardName, type: CardType.SPELL, suit: '' as CardSuit, number: 0, id: '', description: '', color: CardColor.BLACK } as Card);
+
+      // 偶数层：决策是否抵消锦囊；奇数层：决策是否反无懈
+      const nullifyCount = currentRequest.nullifyCount ?? 0;
+      const shouldUse = nullifyCount % 2 === 0
+        ? this.shouldUseNullification(aiPlayer, sourcePlayer || aiPlayer, spellCard)
+        : this.shouldCounterNullification(aiPlayer);
+
+      if (shouldUse) {
+        console.log(`AI ${aiPlayer.character.name} 打出【无懈可击】${nullifyCount % 2 === 0 ? `抵消【${currentRequest.cardName}】` : '抵消上一张无懈可击'}`);
+        this.respondToNullification(playerId, nullificationCard.id);
+      } else {
+        this.declineNullification(playerId);
+      }
+    }, GAME_CONFIG.AI.ACTION_DELAY);
   }
 
   // 玩家放弃本轮无懈可击响应
