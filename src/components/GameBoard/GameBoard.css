@@ -986,206 +986,151 @@
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-/* 开始界面（参考三国杀手游：全屏战场底图 + 鎏金标题 + 金属角饰 + 主按钮） */
+/* 开始界面：直接使用三国杀风格原画底图（自带鎏金 logo 与「点击屏幕开始游戏」），整屏点击开始 */
 .start-screen {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   color: #f5e7c8;
-  background:
-    radial-gradient(ellipse at 50% 42%, rgba(28, 20, 10, 0.08) 0%, rgba(10, 8, 5, 0.7) 62%, rgba(4, 3, 2, 0.94) 100%),
-    url('/ui/bg/start_bg.jpg') center / cover no-repeat;
+  background-color: #0a0703;
+  background-image:
+    radial-gradient(ellipse at 50% 46%, rgba(0, 0, 0, 0) 54%, rgba(6, 4, 2, 0.26) 100%),
+    linear-gradient(180deg, rgba(5, 3, 1, 0.3) 0%, rgba(5, 3, 1, 0) 20%, rgba(5, 3, 1, 0) 76%, rgba(5, 3, 1, 0.3) 100%),
+    url('/ui/bg/start_bg_sgs.jpg');
+  background-position: center center;
+  background-size: cover;
+  background-repeat: no-repeat;
 }
 
-/* 四角金属角饰与内描边 */
-.start-frame {
+/* 整屏点击热区：透明按钮，位于内容层之下 */
+.start-hit-area {
   position: absolute;
-  inset: 14px;
-  pointer-events: none;
-  border: 1px solid rgba(198, 160, 84, 0.35);
-  box-shadow: inset 0 0 0 4px rgba(10, 8, 5, 0.3), inset 0 0 70px rgba(0, 0, 0, 0.55);
-}
-
-.start-corner {
-  position: absolute;
-  width: 96px;
-  height: 96px;
-  background: url('/ui/card/corner_ornament.png') center / contain no-repeat;
-  opacity: 0.82;
-  filter: drop-shadow(0 0 6px rgba(0, 0, 0, 0.6));
-}
-
-.start-corner.tl { top: -4px; left: -4px; }
-.start-corner.tr { top: -4px; right: -4px; transform: scaleX(-1); }
-.start-corner.bl { bottom: -4px; left: -4px; transform: scaleY(-1); }
-.start-corner.br { bottom: -4px; right: -4px; transform: scale(-1, -1); }
-
-/* 标题区 */
-.start-hero {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-bottom: 52px;
-  z-index: 2;
-}
-
-.start-title-eng {
-  font-family: 'Times New Roman', 'Georgia', serif;
-  font-size: 13px;
-  letter-spacing: 6px;
-  color: rgba(214, 182, 118, 0.7);
-  margin-bottom: 10px;
-}
-
-.start-title {
-  margin: 0;
-  font-family: 'KaiTi', 'STKaiti', serif;
-  font-size: 76px;
-  font-weight: 700;
-  letter-spacing: 14px;
-  text-indent: 14px;
-  background: linear-gradient(180deg, #fff3cf 0%, #f0cf7b 38%, #c99a3c 62%, #f6e3ae 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 2px 0 rgba(60, 36, 8, 0.85)) drop-shadow(0 0 24px rgba(236, 190, 84, 0.32));
-}
-
-.start-title-rule {
-  display: flex;
-  align-items: center;
-  width: 420px;
-  margin: 18px 0 12px;
-}
-
-.start-title-rule::before,
-.start-title-rule::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(216, 180, 104, 0.85), transparent);
-}
-
-.start-title-rule span {
-  width: 8px;
-  height: 8px;
-  margin: 0 14px;
-  transform: rotate(45deg);
-  background: linear-gradient(135deg, #f7e6b6, #c39a3f);
-  box-shadow: 0 0 8px rgba(236, 190, 84, 0.6);
-}
-
-.start-title-sub {
-  font-family: 'KaiTi', 'STKaiti', serif;
-  font-size: 18px;
-  letter-spacing: 8px;
-  color: rgba(226, 202, 148, 0.78);
-}
-
-/* 主按钮：鎏金浮雕 + 扫光 */
-.start-btn {
-  position: relative;
-  min-width: 340px;
-  padding: 20px 72px 20px 84px;
-  font-family: 'KaiTi', 'STKaiti', serif;
-  font-size: 30px;
-  font-weight: 700;
-  letter-spacing: 12px;
-  text-indent: 12px;
-  color: #2c1a05;
-  border: 1px solid #f6e0a6;
-  border-radius: 10px;
+  inset: 0;
+  z-index: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   cursor: pointer;
-  overflow: hidden;
-  background: linear-gradient(180deg, #fbeec1 0%, #e6c677 40%, #c39a48 72%, #a87c2c 100%);
-  box-shadow:
-    0 0 0 3px rgba(74, 50, 16, 0.9),
-    0 0 0 4px rgba(226, 190, 110, 0.5),
-    0 10px 26px rgba(0, 0, 0, 0.55),
-    0 0 30px rgba(236, 190, 84, 0.26),
-    inset 0 1px 0 rgba(255, 255, 255, 0.75);
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.start-btn::after {
-  content: '';
+.start-hit-area:focus-visible {
+  outline: 1px solid rgba(236, 200, 120, 0.5);
+  outline-offset: -8px;
+}
+
+/* 左上角次级入口：深色玻璃小按钮 + 金色细边 */
+.start-top-actions {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -45%;
-  width: 34%;
-  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.6), transparent);
-  transform: skewX(-18deg);
-  animation: start-btn-shine 3.4s ease-in-out infinite;
-}
-
-@keyframes start-btn-shine {
-  0%, 55% { left: -45%; }
-  85%, 100% { left: 120%; }
-}
-
-.start-btn:hover {
-  transform: translateY(-2px) scale(1.02);
-  box-shadow:
-    0 0 0 3px rgba(74, 50, 16, 0.9),
-    0 0 0 4px rgba(246, 214, 140, 0.7),
-    0 14px 30px rgba(0, 0, 0, 0.6),
-    0 0 42px rgba(246, 204, 104, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.8);
-}
-
-.start-btn:active {
-  transform: translateY(0) scale(0.99);
-}
-
-/* 次级按钮：暗色玉牌 + 金边 */
-.start-sub-buttons {
+  top: 18px;
+  left: 20px;
+  z-index: 3;
   display: flex;
-  gap: 14px;
+  gap: 8px;
 }
 
-.debug-btn,
-.preview-btn {
-  min-width: 132px;
-  padding: 11px 22px;
-  font-family: 'KaiTi', 'STKaiti', serif;
-  font-size: 17px;
+.start-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 14px;
+  font-family: 'KaiTi', 'STKaiti', 'Kaiti SC', serif;
+  font-size: 14px;
+  line-height: 1;
   letter-spacing: 2px;
-  color: #ecd9a9;
-  border: 1px solid rgba(198, 160, 84, 0.5);
-  border-radius: 6px;
+  color: #e9d5a4;
+  border: 1px solid rgba(198, 160, 84, 0.55);
+  border-radius: 4px;
   cursor: pointer;
-  background: linear-gradient(180deg, rgba(56, 40, 20, 0.88), rgba(22, 15, 8, 0.92));
-  box-shadow: inset 0 1px 0 rgba(255, 235, 180, 0.12), 0 4px 12px rgba(0, 0, 0, 0.4);
-  transition: all 0.16s ease;
+  background: linear-gradient(180deg, rgba(32, 22, 10, 0.58), rgba(10, 7, 3, 0.68));
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 186, 0.12), 0 3px 10px rgba(0, 0, 0, 0.35);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease,
+    box-shadow 0.16s ease, transform 0.16s ease;
 }
 
-.debug-btn:hover,
-.preview-btn:hover {
-  color: #fff3d0;
-  border-color: rgba(236, 200, 120, 0.85);
-  background: linear-gradient(180deg, rgba(88, 64, 30, 0.92), rgba(38, 26, 12, 0.95));
-  box-shadow: inset 0 1px 0 rgba(255, 235, 180, 0.18), 0 0 16px rgba(236, 190, 84, 0.28);
+.start-mini-btn:hover {
+  color: #fff4d1;
+  border-color: rgba(246, 214, 140, 0.95);
+  background: linear-gradient(180deg, rgba(62, 44, 20, 0.7), rgba(20, 13, 6, 0.76));
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.2), 0 0 14px rgba(236, 190, 84, 0.42),
+    0 5px 14px rgba(0, 0, 0, 0.42);
   transform: translateY(-1px);
 }
 
-/* 游戏资源预览按钮：更亮的金边，与 UI 预览区分 */
-.resource-btn {
-  border-color: rgba(214, 170, 80, 0.8);
-  color: #f4e3b6;
+.start-mini-btn:active {
+  transform: translateY(0);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.16), 0 0 10px rgba(236, 190, 84, 0.3),
+    0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
-.start-footer {
-  position: absolute;
-  bottom: 30px;
-  font-size: 12px;
-  letter-spacing: 4px;
-  color: rgba(210, 182, 128, 0.45);
+.start-mini-btn:focus-visible {
+  outline: 1px solid rgba(246, 214, 140, 0.85);
+  outline-offset: 2px;
 }
+
+/* 竖屏补位标题：竖屏裁掉右侧 logo 时，在右上角补一处金色书法字；横屏隐藏 */
+.start-portrait-title {
+  display: none;
+}
+
+@media (orientation: portrait) {
+  .start-screen {
+    background-position: center center;
+  }
+
+  .start-portrait-title {
+    display: block;
+    position: absolute;
+    top: 18px;
+    right: 20px;
+    z-index: 3;
+    font-family: 'KaiTi', 'STKaiti', 'Kaiti SC', serif;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: 5px;
+    line-height: 1;
+    white-space: nowrap;
+    background: linear-gradient(180deg, #fff4d2 0%, #f0cf7b 46%, #c99a3c 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 1px 1px rgba(50, 28, 6, 0.85)) drop-shadow(0 0 10px rgba(236, 190, 84, 0.35));
+    pointer-events: none;
+    user-select: none;
+  }
+}
+
+/* 窄屏竖屏：压缩左上角入口，确保与右上角补位标题不重叠 */
+@media (orientation: portrait) and (max-width: 430px) {
+  .start-top-actions {
+    top: 16px;
+    left: 16px;
+    gap: 6px;
+  }
+
+  .start-mini-btn {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 13px;
+    letter-spacing: 1px;
+  }
+
+  .start-portrait-title {
+    top: 15px;
+    right: 16px;
+    font-size: 17px;
+    letter-spacing: 4px;
+  }
+}
+
+
+
+
 
 .lijian-hint {
   align-self: center;
@@ -1195,14 +1140,6 @@
   border-radius: 6px;
   background: rgba(0, 0, 0, 0.45);
   white-space: nowrap;
-}
-
-.start-buttons {
-  display: flex;
-  flex-direction: column;
-  gap: 26px;
-  align-items: center;
-  z-index: 2;
 }
 
 .clear-log-btn {
@@ -1312,7 +1249,7 @@
 .card-animation-line {
   stroke-dasharray: 1000;
   stroke-dashoffset: 1000;
-  animation: drawLine 0.5s ease-out forwards;
+  animation: drawLine 1.2s ease-out forwards;
 }
 
 @keyframes drawLine {
@@ -1323,7 +1260,7 @@
 
 /* 近距离发光背景线 */
 .card-animation-line-glow-bg {
-  animation: fadeInGlowBg 0.3s ease-out forwards;
+  animation: fadeInGlowBg 0.8s ease-out forwards;
 }
 
 @keyframes fadeInGlowBg {
@@ -1340,7 +1277,7 @@
 .card-animation-line.short-line {
   stroke-dasharray: none;
   stroke-dashoffset: 0;
-  animation: fadeInLine 0.3s ease-out forwards;
+  animation: fadeInLine 0.8s ease-out forwards;
 }
 
 @keyframes fadeInLine {
@@ -1357,46 +1294,17 @@
 
 .card-animation-arrow {
   opacity: 0;
-  animation: fadeInArrow 0.3s ease-out 0.4s forwards;
+  animation: fadeInArrow 0.3s ease-out 1.1s forwards;
 }
 
 /* 近距离箭头样式 */
 .card-animation-arrow.short-arrow {
-  animation: fadeInArrowShort 0.3s ease-out 0.2s forwards;
+  animation: fadeInArrowShort 0.3s ease-out 0.75s forwards;
 }
 
 @keyframes fadeInArrow {
   to {
     opacity: 1;
-  }
-}
-
-.card-animation-label {
-  background: rgba(255, 215, 0, 0.95);
-  color: #333;
-  font-size: 16px;
-  font-weight: bold;
-  padding: 8px 16px;
-  border-radius: 8px;
-  border: 2px solid #ff6b6b;
-  box-shadow: 0 0 10px rgba(255, 215, 0, 0.5);
-  opacity: 0;
-  animation: fadeInLabel 0.3s ease-out 0.5s forwards;
-}
-
-@keyframes fadeInLabel {
-  0% {
-    opacity: 0;
-    transform: translateX(-50%) scale(0.5);
-  }
-
-  50% {
-    transform: translateX(-50%) scale(1.1);
-  }
-
-  100% {
-    opacity: 1;
-    transform: translateX(-50%) scale(1);
   }
 }
 

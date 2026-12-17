@@ -5,7 +5,6 @@ import { Card } from '../Card/Card';
 import { PlayerAvatar } from '../PlayerAvatar/PlayerAvatar';
 import { HandCards } from '../HandCards/HandCards';
 import { DebugSetup, DebugConfig } from '../DebugSetup/DebugSetup';
-import { UIPreview } from '../UIPreview/UIPreview';
 import { ResourcePreview } from '../ResourcePreview/ResourcePreview';
 import { ResponseNotice, WaitingNotice } from './ResponseNotice';
 import { PlayedCardsArea, PlayedCardInfo } from '../PlayedCardsArea/PlayedCardsArea';
@@ -344,10 +343,7 @@ export const GameBoard: React.FC = () => {
   // 调试模式状态
   const [showDebugSetup, setShowDebugSetup] = useState(false);
 
-  // UI 预览状态
-  const [showUIPreview, setShowUIPreview] = useState(false);
-
-  // 游戏资源预览状态（铁索连环等资源选型）
+  // 游戏资源预览状态（铁索连环、皮肤等资源选型）
   const [showResourcePreview, setShowResourcePreview] = useState(false);
 
   // UI 问题报告状态
@@ -746,6 +742,28 @@ export const GameBoard: React.FC = () => {
         }, 3000);
       }
 
+      // 弃置的牌展示：弃牌阶段、过河拆桥、火攻弃牌等
+      if (action.discardedCards && action.discardedCards.length > 0) {
+        const displayState = useGameStore.getState().gameState;
+        const discarder = displayState?.players.find(p => p.id === action.playerId);
+        if (displayState && discarder) {
+          const timestamp = Date.now();
+          const newCards: PlayedCardInfo[] = action.discardedCards.map((card: GameCard, index: number) => ({
+            id: `discard_${timestamp}_${index}_${Math.random().toString(36).slice(2, 8)}`,
+            card,
+            playerName: `${discarder.character.name} 弃置`,
+            timestamp,
+          }));
+
+          setPlayedCards(prev => [...newCards, ...prev].slice(0, 5));
+
+          const newIds = new Set(newCards.map(c => c.id));
+          setTimeout(() => {
+            setPlayedCards(prev => prev.filter(c => !newIds.has(c.id)));
+          }, 3000);
+        }
+      }
+
       // 处理技能动作（如司马懿的反馈）
       if (action.action === 'use_skill' && action.logMessage) {
         // 在中间提示区显示技能效果
@@ -893,28 +911,29 @@ export const GameBoard: React.FC = () => {
     const tryCalculatePosition = () => {
       const sourceEl = playerRefs.current.get(cardAnimation.sourcePlayerId);
       const boardEl = document.querySelector('.game-board') as HTMLElement;
+      // 下方玩家区域（手牌 + 武将牌），用于人类玩家的连线锚点
+      const selfAreaEl = document.querySelector('.self-area') as HTMLElement;
 
       if (sourceEl && boardEl) {
-        const sourceRect = sourceEl.getBoundingClientRect();
         const boardRect = boardEl.getBoundingClientRect();
-        const sourceCenter = {
-          x: sourceRect.left + sourceRect.width / 2,
-          y: sourceRect.top + sourceRect.height / 2,
+
+        // 连线锚点：人类玩家固定为手牌/武将区上方中间，其他玩家为武将牌中间偏下
+        const getAnchorPoint = (el: HTMLElement): { x: number; y: number } => {
+          if (el.classList.contains('human') && selfAreaEl) {
+            const selfRect = selfAreaEl.getBoundingClientRect();
+            return {
+              x: selfRect.left + selfRect.width / 2,
+              y: selfRect.top - 10,
+            };
+          }
+          const rect = el.getBoundingClientRect();
+          return {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height * 0.58,
+          };
         };
 
-        // 计算从矩形中心沿指定方向射出后与矩形边缘的交点
-        const getEdgePoint = (
-          center: { x: number; y: number },
-          width: number,
-          height: number,
-          dirX: number,
-          dirY: number
-        ) => {
-          const scaleX = dirX !== 0 ? (width / 2) / Math.abs(dirX) : Infinity;
-          const scaleY = dirY !== 0 ? (height / 2) / Math.abs(dirY) : Infinity;
-          const scale = Math.min(scaleX, scaleY);
-          return { x: center.x + dirX * scale, y: center.y + dirY * scale };
-        };
+        const sourceAnchor = getAnchorPoint(sourceEl);
 
         // 计算所有目标的连线位置
         const positions: { start: { x: number, y: number }, end: { x: number, y: number } }[] = [];
@@ -922,31 +941,15 @@ export const GameBoard: React.FC = () => {
         for (const targetId of cardAnimation.targetPlayerIds) {
           const targetEl = playerRefs.current.get(targetId);
           if (targetEl) {
-            const targetRect = targetEl.getBoundingClientRect();
-            const targetCenter = {
-              x: targetRect.left + targetRect.width / 2,
-              y: targetRect.top + targetRect.height / 2,
-            };
-            const dx = targetCenter.x - sourceCenter.x;
-            const dy = targetCenter.y - sourceCenter.y;
-            const length = Math.hypot(dx, dy);
-            if (length === 0) continue;
-            const dirX = dx / length;
-            const dirY = dy / length;
-
-            // 起点：使用者武将牌边缘再向外 8px（从武将牌外出发）
-            const startEdge = getEdgePoint(sourceCenter, sourceRect.width, sourceRect.height, dirX, dirY);
-            // 终点：目标武将牌边缘（箭头指向武将牌）
-            const endEdge = getEdgePoint(targetCenter, targetRect.width, targetRect.height, -dirX, -dirY);
-
+            const targetAnchor = getAnchorPoint(targetEl);
             positions.push({
               start: {
-                x: startEdge.x + dirX * 8 - boardRect.left,
-                y: startEdge.y + dirY * 8 - boardRect.top,
+                x: sourceAnchor.x - boardRect.left,
+                y: sourceAnchor.y - boardRect.top,
               },
               end: {
-                x: endEdge.x - boardRect.left,
-                y: endEdge.y - boardRect.top,
+                x: targetAnchor.x - boardRect.left,
+                y: targetAnchor.y - boardRect.top,
               },
             });
           }
@@ -1043,11 +1046,6 @@ export const GameBoard: React.FC = () => {
       return <ResourcePreview onClose={() => setShowResourcePreview(false)} />;
     }
 
-    // UI 预览
-    if (showUIPreview) {
-      return <UIPreview onClose={() => setShowUIPreview(false)} />;
-    }
-
     // 如果应该显示调试界面，直接显示调试界面
     if (showDebugSetup) {
       return (
@@ -1060,43 +1058,43 @@ export const GameBoard: React.FC = () => {
 
     return (
       <div className="start-screen" data-ui="start.screen">
-        {/* 四角金属角饰 */}
-        <div className="start-frame" aria-hidden="true">
-          <span className="start-corner tl" />
-          <span className="start-corner tr" />
-          <span className="start-corner bl" />
-          <span className="start-corner br" />
-        </div>
+        {/* 整屏点击开始：透明覆盖层位于内容层之下，避免遮挡左上角入口 */}
+        <button
+          type="button"
+          className="start-hit-area"
+          data-ui="start.play"
+          aria-label="开始游戏"
+          onClick={() => startGame(4)}
+        />
 
-        <div className="start-hero">
-          <div className="start-title-eng">THREE KINGDOMS · CARD</div>
-          <h1 className="start-title">三国卡牌</h1>
-          <div className="start-title-rule"><span /></div>
-          <div className="start-title-sub">合纵连横 · 逐鹿天下</div>
-        </div>
-
-        <div className="start-buttons">
-          <button className="start-btn" data-ui="start.play" onClick={() => startGame(4)}>
-            开始游戏
+        {/* 左上角次级入口：深色玻璃小按钮 */}
+        <div className="start-top-actions">
+          <button
+            type="button"
+            className="start-mini-btn"
+            data-ui="start.resourcePreview"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowResourcePreview(true);
+            }}
+          >
+            游戏资源预览
           </button>
-          <div className="start-sub-buttons">
-            <button className="preview-btn" onClick={() => setShowUIPreview(true)}>
-              UI 预览
-            </button>
-            <button
-              className="preview-btn resource-btn"
-              data-ui="start.resourcePreview"
-              onClick={() => setShowResourcePreview(true)}
-            >
-              游戏资源预览
-            </button>
-            <button className="debug-btn" onClick={() => setShowDebugSetup(true)}>
-              调试模式
-            </button>
-          </div>
+          <button
+            type="button"
+            className="start-mini-btn"
+            data-ui="start.debug"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowDebugSetup(true);
+            }}
+          >
+            调试模式
+          </button>
         </div>
 
-        <div className="start-footer">三国题材 · 卡牌对战</div>
+        {/* 竖屏时原画右侧「三国杀」logo 会被裁切，右上角补一个极简金色手写标题 */}
+        <div className="start-portrait-title" aria-hidden="true">三国卡牌</div>
       </div>
     );
   }
@@ -2835,28 +2833,6 @@ export const GameBoard: React.FC = () => {
                 />
               ))}
             </svg>
-
-            {/* 卡牌名称标签 - 显示在第一条线的中间位置 */}
-            {linePositions.length > 0 && (
-              <div
-                className="card-animation-label"
-                style={{
-                  position: 'absolute',
-                  left: `${(linePositions[0].start.x + linePositions[0].end.x) / 2}px`,
-                  top: `${(linePositions[0].start.y + linePositions[0].end.y) / 2 - 20}px`,
-                  transform: 'translateX(-50%)',
-                }}
-              >
-                {(() => {
-                  const sourceName = gameState.players.find(p => p.id === cardAnimation.sourcePlayerId)?.character.name ?? '';
-                  const targetNames = cardAnimation.targetPlayerIds
-                    .map(id => gameState.players.find(p => p.id === id)?.character.name)
-                    .filter(Boolean)
-                    .join('、');
-                  return `【${cardAnimation.cardName}】${sourceName} → ${targetNames}`;
-                })()}
-              </div>
-            )}
           </div>
         )}
       </div>

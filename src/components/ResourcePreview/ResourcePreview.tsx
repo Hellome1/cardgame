@@ -1,4 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { CharacterManager } from '../../game/CharacterManager';
+import { Kingdom } from '../../types/game';
+import { LegendMagatamaDefs, LegendSkinShowcase, SkinShowcase } from './SkinShowcase';
 import './ResourcePreview.css';
 
 interface ResourcePreviewProps {
@@ -19,12 +22,29 @@ const CHAIN_VARIANTS: ChainVariant[] = [
   { src: '/chains/variants/chain_07.png', name: '07 · 暗铜尘锈', desc: '大小环交替 · 暗沉战场感' },
 ];
 
+// 势力配色（与武将牌保持一致）
+const getKingdomClass = (kingdom: Kingdom) => {
+  switch (kingdom) {
+    case Kingdom.WEI:
+      return 'kingdom-wei';
+    case Kingdom.SHU:
+      return 'kingdom-shu';
+    case Kingdom.WU:
+      return 'kingdom-wu';
+    default:
+      return 'kingdom-qun';
+  }
+};
+
 /**
  * 游戏资源预览：从开始界面进入，查看关键美术资源。
- * 目前包含「铁索连环」与「武将卡皮肤」两个子菜单。
+ * 二级菜单包含「铁索连环」与「皮肤预览」，皮肤预览中展示原版武将皮肤与三国杀手游风格新皮肤。
  */
 export const ResourcePreview: React.FC<ResourcePreviewProps> = ({ onClose }) => {
   const [activeMenu, setActiveMenu] = useState<'chain' | 'skins'>('chain');
+
+  // 所有武将及其原始皮肤
+  const characters = useMemo(() => CharacterManager.getInstance().getAllCharacters(), []);
 
   return (
     <div className="resource-preview">
@@ -49,25 +69,57 @@ export const ResourcePreview: React.FC<ResourcePreviewProps> = ({ onClose }) => 
             data-ui="resource.menu.skins"
             onClick={() => setActiveMenu('skins')}
           >
-            武将卡皮肤
+            皮肤预览
           </button>
         </aside>
 
         <main className="resource-content">
           {activeMenu === 'skins' ? (
-            <div className="card-skin-gallery" data-ui="resource.skin.gallery">
-              <figure className="card-skin-item">
-                <img
-                  src="/ui/card/skins/kingdom_card_wei.jpg"
-                  alt="AI 复刻武将卡：魏势力帝王风"
-                />
-                <figcaption>
-                  <span className="card-skin-name">魏 · 帝王风（AI 参考复刻）</span>
-                  <span className="card-skin-desc">
-                    参考截图生成：暗金描边卡框、左侧竖排空白名牌、绿色体力宝石、右上身份印玺、铁索横向绑在卡面中部
-                  </span>
-                </figcaption>
-              </figure>
+            <div className="skin-preview" data-ui="resource.skin.preview">
+              <LegendMagatamaDefs />
+              <section className="skin-section">
+                <header className="skin-section-header">
+                  <h3>原版武将皮肤</h3>
+                  <span>共 {characters.length} 位武将 · 游戏内原始立绘</span>
+                </header>
+                <div className="skin-grid" data-ui="resource.skin.original">
+                  {characters.map(character => (
+                    <div
+                      key={character.id}
+                      className={`skin-card ${getKingdomClass(character.kingdom)}`}
+                      data-ui={`resource.skin:${character.id}`}
+                    >
+                      <img
+                        className="skin-image"
+                        src={character.avatar}
+                        alt={character.name}
+                        draggable={false}
+                        onError={(event) => {
+                          event.currentTarget.style.display = 'none';
+                        }}
+                      />
+                      <span className="skin-kingdom">{character.kingdom}</span>
+                      <div className="skin-name">{character.name}</div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="skin-section">
+                <header className="skin-section-header">
+                  <h3>三国杀手游风格皮肤</h3>
+                  <span>曹操 / 刘备 / 孙权 / 吕布 · 整卡卡框 · 技能面板</span>
+                </header>
+                <SkinShowcase />
+              </section>
+
+              <section className="skin-section">
+                <header className="skin-section-header">
+                  <h3>参考图风格・传奇整卡</h3>
+                  <span>魏 / 蜀 / 吴 / 群 四势力 · 整卡卡框 · 技能面板</span>
+                </header>
+                <LegendSkinShowcase />
+              </section>
             </div>
           ) : (
             <div className="chain-variant-gallery" data-ui="resource.chain.gallery">

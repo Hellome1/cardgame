@@ -217,10 +217,10 @@ export class AIPlayer {
       // 检查是否处于响应阶段，如果是则等待响应完成
       if (gameState.phase === GamePhase.RESPONSE && gameState.pendingResponse) {
         console.log(`AI ${currentPlayer.character.name} 检测到响应阶段，等待响应完成...`);
-        // 等待响应完成（最多等待10秒）
+        // 等待响应完成：多目标锦囊逐个目标结算耗时较长，最多等待 120 秒
         let waitCount = 0;
         let currentState = gameState;
-        while (currentState.phase === GamePhase.RESPONSE && waitCount < 100) {
+        while (currentState.phase === GamePhase.RESPONSE && waitCount < 1200) {
           // 检查游戏是否暂停
           if (this.engine.isGamePaused()) {
             await this.delay(500);
@@ -248,7 +248,14 @@ export class AIPlayer {
           currentState = this.engine.getState();
           waitCount++;
         }
-        console.log(`AI ${currentPlayer.character.name} 响应阶段结束，继续出牌`);
+        // 等待超时仍在响应阶段：结束本轮 AI 出牌，由引擎在结算完成后继续推进回合
+        if (currentState.phase === GamePhase.RESPONSE) {
+          console.log(`AI ${currentPlayer.character.name} 等待响应超时，暂停出牌循环`);
+          return;
+        }
+        console.log(`AI ${currentPlayer.character.name} 响应阶段结束，稍作停顿后继续出牌`);
+        // 响应结束后保持操作间隔，避免连续出牌过快
+        await this.delay(GAME_CONFIG.AI.ACTION_DELAY);
         // 响应完成后重新获取状态
         continue;
       }

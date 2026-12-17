@@ -306,4 +306,6 @@ export interface ActionRequest {
   // 技能偷牌相关字段
   stolenCard?: Card; // 被偷走的牌
   stolenFromPlayerId?: string; // 被偷牌的玩家ID
+  // 弃置的牌（用于牌桌展示）
+  discardedCards?: Card[];
 }

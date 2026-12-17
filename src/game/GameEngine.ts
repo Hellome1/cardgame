@@ -1,4 +1,4 @@
-﻿import {
+﻿﻿import {
   GameState, Player, Identity, GamePhase, Gender,
   ActionRequest, GameAction, Card, CardType, CardSuit, CardColor, BasicCardName, SpellCardName, ResponseType,
   DuelState, PendingResponse
@@ -1233,6 +1233,14 @@ export class GameEngine {
     if (sourcePlayer && !sourcePlayer.isAI) {
       console.log(`【${cardName}】由人类玩家使用，继续游戏流程`);
       this.processTurn();
+    } else if (!this.aiPlayInFlight) {
+      // AI 出牌循环可能已在等待多目标结算时提前结束（如托管出牌时间用尽），
+      // 此时需要主动推进回合，否则会停在出牌阶段导致游戏卡死
+      console.log(`【${cardName}】结算完成，AI 出牌循环已结束，推进回合流程`);
+      if (this.state.phase === GamePhase.PLAY && this.getCurrentPlayer().id === spellState.sourcePlayerId) {
+        this.state.phase = GamePhase.DISCARD;
+      }
+      this.processTurn();
     }
   }
 
@@ -2251,6 +2259,12 @@ export class GameEngine {
         break;
       case GameAction.DISCARD_CARD:
         if (action.cardId) {
+          // 记录被弃置的牌，供前端在牌桌展示
+          const discardPlayer = this.state.players.find(p => p.id === action.playerId);
+          const discardedCard = discardPlayer?.handCards.find(c => c.id === action.cardId);
+          if (discardedCard) {
+            action.discardedCards = [discardedCard];
+          }
           success = this.discardCards(action.playerId, [action.cardId]);
         }
         break;

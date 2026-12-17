@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  BasicCardName, CardType, ResponseType, SpellCardName,
+  BasicCardName, CardType, GamePhase, ResponseType, SpellCardName,
 } from '../../types/game';
 import { makeCard, prepareEngine, waitFor } from './helpers';
 
@@ -80,4 +80,36 @@ describe('多目标锦囊逐目标结算', () => {
     expect(nullifiedAction?.spellTargetResolvedId).toBe(p1.id);
     expect(actions.some(a => a.spellFinished === true)).toBe(true);
   });
+
+  it('AI出牌循环提前结束时，南蛮入侵结算完成后仍能推进回合', async () => {
+    const engine = prepareEngine({ hp: 10 });
+    const [p0, p1, p2, p3] = engine.state.players;
+    const savage = makeCard('savage-1', SpellCardName.SAVAGE, CardType.SPELL);
+    const attack1 = makeCard('atk-1', BasicCardName.ATTACK);
+    const attack3 = makeCard('atk-3', BasicCardName.ATTACK);
+
+    // p0 为托管AI
+    p0.isAI = true;
+    p0.handCards = [savage];
+    p1.handCards = [attack1];
+    p2.handCards = [];
+    p3.handCards = [attack3];
+
+    engine.executeMultiTargetSpell(p0, savage);
+    engine.respondToAttack(p1.id, attack1.id);
+    expect(await waitFor(() => engine.state.pendingResponse?.request.targetPlayerId === p2.id)).toBe(true);
+    engine.respondToAttack(p2.id);
+    expect(await waitFor(() => engine.state.pendingResponse?.request.targetPlayerId === p3.id)).toBe(true);
+
+    // 模拟托管3秒预算到期，AI出牌循环在最后一个目标结算前已退出
+    engine.aiPlayInFlight = false;
+    engine.respondToAttack(p3.id, attack3.id);
+
+    // 结算完成后应主动进入弃牌阶段并推进到下一名玩家，而不是停在出牌阶段
+    expect(await waitFor(
+      () => engine.state.currentPlayerIndex === 1 && engine.state.phase === GamePhase.PLAY,
+      15000,
+    )).toBe(true);
+    expect(engine.state.pendingResponse).toBeUndefined();
+  }, 30000);
 });

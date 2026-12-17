@@ -244,6 +244,7 @@ const dismantle: SpellEffectHandler = (ctx, player, card, targets) => {
     targetIds: [dismantleTarget.id],
     logMessage: `${player.character.name} 对 ${dismantleTarget.character.name} 使用了【过河拆桥】，弃置了${dismantleCardSource}中的【${dismantleItem.card.suit}${dismantleItem.card.number} ${dismantleItem.card.name}】`,
     isEffectResult: true,
+    discardedCards: [dismantleItem.card],
   });
 
   return true;

@@ -727,6 +727,7 @@ export class TurnFlow {
           action: GameAction.DISCARD_CARD,
           playerId: player.id,
           cardName: discardedCardNames.join('、'),
+          discardedCards,
         }));
 
         this.host.state.phase = GamePhase.TURN_END;
@@ -843,6 +844,18 @@ export class TurnFlow {
     console.log(`下一回合: ${nextPlayer.character.name}`);
 
     this.host.state.phase = GamePhase.TURN_START;
+
+    // AI 回合开始前停顿 1 秒，避免上一回合结束阶段的技能/出牌通知与下一回合操作挤在一起
+    if (nextPlayer.isAI) {
+      const expectedIndex = this.host.state.currentPlayerIndex;
+      this.host.timers.set(() => {
+        if (this.host.state.phase !== GamePhase.TURN_START) return;
+        if (this.host.state.currentPlayerIndex !== expectedIndex) return;
+        this.processTurn();
+      }, GAME_CONFIG.AI.ACTION_DELAY);
+      return;
+    }
+
     this.processTurn();
   }
 }
