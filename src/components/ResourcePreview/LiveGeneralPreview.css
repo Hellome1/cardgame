@@ -170,9 +170,6 @@
   font-weight: 400;
   line-height: 1;
   color: var(--faction-color);
-  -webkit-text-stroke: 0.28cqw rgba(15, 12, 16, 0.9);
-  paint-order: stroke fill;
-  transform: scale(1.12, 0.92);
   text-shadow: 0 0 3.8cqw var(--faction-glow), 0 0.7cqw 1.5cqw rgba(0, 0, 0, 0.95);
 }
 
@@ -188,8 +185,6 @@
   font-weight: 400;
   line-height: 0.94;
   color: #f7f0e0;
-  -webkit-text-stroke: 0.32cqw rgba(18, 14, 18, 0.95);
-  paint-order: stroke fill;
   text-shadow: 0 0.8cqw 2cqw rgba(0, 0, 0, 0.95), 0 0 2.4cqw rgba(0, 0, 0, 0.8);
   white-space: nowrap;
 }
@@ -200,8 +195,6 @@
   height: 1em;
   line-height: 1;
   text-align: center;
-  transform: scale(1.12, 0.9);
-  transform-origin: center;
 }
 
 .live-name-long {
