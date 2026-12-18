@@ -8,18 +8,93 @@ interface LiveGeneral {
   faction: Faction;
   factionLabel: string;
   name: string;
+  skinName?: string;
   portrait: string;
   maxHp: number;
 }
 
-// 按实机截图中的武将卡风格展示：暗金雕花框、左侧势力姓名通栏、左下勾玉
+// 按实机截图中的武将卡风格展示：暗金雕花框、左侧势力姓名通栏、左下勾玉。
+// 皮肤原画归档于 logs/refs/sgs_mobile/live_skins，卡面统一裁切为 630 × 880。
 const LIVE_GENERALS: LiveGeneral[] = [
   {
-    id: 'shenzhugeliang',
-    faction: 'shen',
-    factionLabel: '神',
+    id: 'caocao',
+    faction: 'wei',
+    factionLabel: '魏',
+    name: '曹操',
+    skinName: '魏武霸业',
+    portrait: '/ui/card/live/caocao_weiwubaye.jpg',
+    maxHp: 4,
+  },
+  {
+    id: 'simayi',
+    faction: 'wei',
+    factionLabel: '魏',
+    name: '司马懿',
+    skinName: '谋定天下',
+    portrait: '/ui/card/live/simayi_mouding.jpg',
+    maxHp: 3,
+  },
+  {
+    id: 'liubei',
+    faction: 'shu',
+    factionLabel: '蜀',
+    name: '刘备',
+    skinName: '六星耀帝',
+    portrait: '/ui/card/live/liubei_liuxing.jpg',
+    maxHp: 4,
+  },
+  {
+    id: 'guanyu',
+    faction: 'shu',
+    factionLabel: '蜀',
+    name: '关羽',
+    skinName: '义薄云天',
+    portrait: '/ui/card/live/guanyu_yiboyuntian.jpg',
+    maxHp: 4,
+  },
+  {
+    id: 'zhangfei',
+    faction: 'shu',
+    factionLabel: '蜀',
+    name: '张飞',
+    skinName: '明良千古',
+    portrait: '/ui/card/live/zhangfei_mingliang.jpg',
+    maxHp: 4,
+  },
+  {
+    id: 'zhugeliang',
+    faction: 'shu',
+    factionLabel: '蜀',
     name: '诸葛亮',
-    portrait: '/ui/card/live/shen_zhugeliang.jpg',
+    skinName: '明良千古',
+    portrait: '/ui/card/live/zhugeliang_mingliang.jpg',
+    maxHp: 3,
+  },
+  {
+    id: 'sp_zhaoyun',
+    faction: 'qun',
+    factionLabel: '群',
+    name: 'SP赵云',
+    skinName: '单骑救主',
+    portrait: '/ui/card/live/zhaoyun_danqi.jpg',
+    maxHp: 3,
+  },
+  {
+    id: 'sunquan',
+    faction: 'wu',
+    factionLabel: '吴',
+    name: '孙权',
+    skinName: '东吴大帝',
+    portrait: '/ui/card/live/sunquan_dongwu.jpg',
+    maxHp: 4,
+  },
+  {
+    id: 'zhouyu',
+    faction: 'wu',
+    factionLabel: '吴',
+    name: '周瑜',
+    skinName: '谋定天下',
+    portrait: '/ui/card/live/zhouyu_mouding.jpg',
     maxHp: 3,
   },
   {
@@ -31,27 +106,38 @@ const LIVE_GENERALS: LiveGeneral[] = [
     maxHp: 3,
   },
   {
+    id: 'sp_sunshangxiang',
+    faction: 'shu',
+    factionLabel: '蜀',
+    name: 'SP孙尚香',
+    skinName: '明良千古',
+    portrait: '/ui/card/live/sunshangxiang_mingliang.jpg',
+    maxHp: 3,
+  },
+  {
+    id: 'lvbu',
+    faction: 'qun',
+    factionLabel: '群',
+    name: '吕布',
+    skinName: '虓虎之勇',
+    portrait: '/ui/card/live/lvbu_xiaohu.jpg',
+    maxHp: 4,
+  },
+  {
     id: 'diaochan',
     faction: 'qun',
     factionLabel: '群',
     name: '貂蝉',
-    portrait: '/avatars/diaochan.jpg',
+    skinName: '闭月羞花',
+    portrait: '/ui/card/live/diaochan_biyue.jpg',
     maxHp: 3,
   },
   {
-    id: 'zhouyu',
-    faction: 'wu',
-    factionLabel: '吴',
-    name: '周瑜',
-    portrait: '/avatars/zhouyu.jpg',
-    maxHp: 3,
-  },
-  {
-    id: 'simayi',
-    faction: 'wei',
-    factionLabel: '魏',
-    name: '司马懿',
-    portrait: '/avatars/simayi.jpg',
+    id: 'shenzhugeliang',
+    faction: 'shen',
+    factionLabel: '神',
+    name: '诸葛亮',
+    portrait: '/ui/card/live/shen_zhugeliang.jpg',
     maxHp: 3,
   },
   {
@@ -152,7 +238,13 @@ export const LiveGeneralPreview: React.FC = () => {
 
                 <span className="live-card-strip">
                   <span className="live-faction-char">{g.factionLabel}</span>
-                  <span className="live-name">{g.name}</span>
+                  <span
+                    className={`live-name${g.name.length > 4 ? ' live-name-extra-long' : g.name.length > 3 ? ' live-name-long' : ''}`}
+                  >
+                    {Array.from(g.name).map((char, index) => (
+                      <span className="live-name-char" key={`${char}-${index}`}>{char}</span>
+                    ))}
+                  </span>
                   <span className="live-hp-gems" data-ui={`resource.live.gems.${g.id}`}>
                     {Array.from({ length: g.maxHp }).map((_, i) => {
                       const lit = i < hp;
@@ -181,7 +273,10 @@ export const LiveGeneralPreview: React.FC = () => {
               <figcaption>
                 <span className="live-card-caption-name">
                   <i className={`live-caption-faction live-faction-${g.faction}`}>{g.factionLabel}</i>
-                  {g.name}
+                  <span className="live-caption-title">
+                    {g.name}
+                    <small className="live-caption-skin">{g.skinName ?? '经典形象'}</small>
+                  </span>
                 </span>
                 <span
                   className={`live-card-caption-hp hp-text-${tone}`}

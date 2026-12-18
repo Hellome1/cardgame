@@ -1,3 +1,12 @@
+@font-face {
+  /* 官方客户端字体包中的方正隶变；仅打包预览所需字符。 */
+  font-family: 'SgsLiveName';
+  src: url('/ui/card/live/fonts/live-libian.woff') format('woff');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
 .live-preview {
   flex: 1;
   min-width: 0;
@@ -103,12 +112,12 @@
   left: 6.35%;
   top: 4.55%;
   bottom: 4.55%;
-  width: 17.8%;
+  width: 15.8%;
   z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 3cqw 0 2.6cqw;
+  padding: 2.6cqw 0 2.6cqw;
   box-sizing: border-box;
   border-radius: 2cqw 0 0 2cqw;
   border-right: 0.5cqw solid rgba(255, 255, 255, 0.14);
@@ -156,11 +165,14 @@
 .live-faction-char {
   position: relative;
   z-index: 1;
-  font-family: 'STKaiti', 'KaiTi', 'Kaiti SC', 'SimSun', serif;
-  font-size: 10.5cqw;
-  font-weight: 700;
+  font-family: 'SgsLiveName', 'FZLiBian-S02', 'STLiti', 'KaiTi', serif;
+  font-size: 9.4cqw;
+  font-weight: 400;
   line-height: 1;
   color: var(--faction-color);
+  -webkit-text-stroke: 0.28cqw rgba(15, 12, 16, 0.9);
+  paint-order: stroke fill;
+  transform: scale(1.12, 0.92);
   text-shadow: 0 0 3.8cqw var(--faction-glow), 0 0.7cqw 1.5cqw rgba(0, 0, 0, 0.95);
 }
 
@@ -168,16 +180,36 @@
   position: relative;
   z-index: 1;
   margin-top: 2.4cqw;
-  writing-mode: vertical-rl;
-  text-orientation: upright;
-  font-family: 'STKaiti', 'KaiTi', 'Kaiti SC', 'SimSun', serif;
-  font-size: 11.3cqw;
-  font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: 1.1cqw;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-family: 'SgsLiveName', 'FZLiBian-S02', 'STLiti', 'KaiTi', serif;
+  font-size: 12cqw;
+  font-weight: 400;
+  line-height: 0.94;
   color: #f7f0e0;
+  -webkit-text-stroke: 0.32cqw rgba(18, 14, 18, 0.95);
+  paint-order: stroke fill;
   text-shadow: 0 0.8cqw 2cqw rgba(0, 0, 0, 0.95), 0 0 2.4cqw rgba(0, 0, 0, 0.8);
   white-space: nowrap;
+}
+
+.live-name-char {
+  display: block;
+  width: 1em;
+  height: 1em;
+  line-height: 1;
+  text-align: center;
+  transform: scale(1.12, 0.9);
+  transform-origin: center;
+}
+
+.live-name-long {
+  font-size: 10.6cqw;
+}
+
+.live-name-extra-long {
+  font-size: 9.6cqw;
 }
 
 .live-card.selected .live-name {
@@ -191,7 +223,11 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.15cqw;
+  gap: 0;
+}
+
+.live-gem + .live-gem {
+  margin-top: -3.4cqw;
 }
 
 .live-gem {
@@ -278,9 +314,26 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   font-size: 13px;
   letter-spacing: 1px;
   color: #e7d6b2;
+}
+
+.live-caption-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.live-caption-skin {
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: 0;
+  color: #8f8066;
+  white-space: nowrap;
 }
 
 .live-caption-faction {
