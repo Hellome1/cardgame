@@ -1,7 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { CharacterManager } from '../../game/CharacterManager';
-import { Kingdom } from '../../types/game';
-import { LegendMagatamaDefs, LegendSkinShowcase, SkinShowcase } from './SkinShowcase';
+import React, { useState } from 'react';
+import LiveGeneralPreview from './LiveGeneralPreview';
 import './ResourcePreview.css';
 
 interface ResourcePreviewProps {
@@ -22,29 +20,24 @@ const CHAIN_VARIANTS: ChainVariant[] = [
   { src: '/chains/variants/chain_07.png', name: '07 · 暗铜尘锈', desc: '大小环交替 · 暗沉战场感' },
 ];
 
-// 势力配色（与武将牌保持一致）
-const getKingdomClass = (kingdom: Kingdom) => {
-  switch (kingdom) {
-    case Kingdom.WEI:
-      return 'kingdom-wei';
-    case Kingdom.SHU:
-      return 'kingdom-shu';
-    case Kingdom.WU:
-      return 'kingdom-wu';
-    default:
-      return 'kingdom-qun';
-  }
-};
+// 武将卡皮肤：按 2026 手杀新版规范生图直出的整卡（晋 / 魔 两个新势力）
+interface SkinCard {
+  src: string;
+  name: string;
+  desc: string;
+}
+
+const SKIN_CARDS: SkinCard[] = [
+  { src: '/ui/card/skins/sgs_jin_simazhao.jpg', name: '晋 · 司马昭', desc: '传说 · 4 体力 · 推弑 / 筹伐 / 昭然' },
+  { src: '/ui/card/skins/sgs_mo_caozhi.jpg', name: '魔 · 曹植', desc: '传说 · 4 体力 · 维清 / 式微 / 黍离' },
+];
 
 /**
  * 游戏资源预览：从开始界面进入，查看关键美术资源。
- * 二级菜单包含「铁索连环」与「皮肤预览」，皮肤预览中展示原版武将皮肤与三国杀手游风格新皮肤。
+ * 二级菜单包含「铁索连环」「皮肤预览」与「武将卡实机画面」。
  */
 export const ResourcePreview: React.FC<ResourcePreviewProps> = ({ onClose }) => {
-  const [activeMenu, setActiveMenu] = useState<'chain' | 'skins'>('chain');
-
-  // 所有武将及其原始皮肤
-  const characters = useMemo(() => CharacterManager.getInstance().getAllCharacters(), []);
+  const [activeMenu, setActiveMenu] = useState<'chain' | 'skins' | 'live'>('chain');
 
   return (
     <div className="resource-preview">
@@ -71,55 +64,31 @@ export const ResourcePreview: React.FC<ResourcePreviewProps> = ({ onClose }) => 
           >
             皮肤预览
           </button>
+          <button
+            className={`resource-menu-item ${activeMenu === 'live' ? 'active' : ''}`}
+            data-ui="resource.menu.live"
+            onClick={() => setActiveMenu('live')}
+          >
+            武将卡实机画面
+          </button>
         </aside>
 
         <main className="resource-content">
-          {activeMenu === 'skins' ? (
+          {activeMenu === 'live' ? (
+            <LiveGeneralPreview />
+          ) : activeMenu === 'skins' ? (
             <div className="skin-preview" data-ui="resource.skin.preview">
-              <LegendMagatamaDefs />
-              <section className="skin-section">
-                <header className="skin-section-header">
-                  <h3>原版武将皮肤</h3>
-                  <span>共 {characters.length} 位武将 · 游戏内原始立绘</span>
-                </header>
-                <div className="skin-grid" data-ui="resource.skin.original">
-                  {characters.map(character => (
-                    <div
-                      key={character.id}
-                      className={`skin-card ${getKingdomClass(character.kingdom)}`}
-                      data-ui={`resource.skin:${character.id}`}
-                    >
-                      <img
-                        className="skin-image"
-                        src={character.avatar}
-                        alt={character.name}
-                        draggable={false}
-                        onError={(event) => {
-                          event.currentTarget.style.display = 'none';
-                        }}
-                      />
-                      <span className="skin-kingdom">{character.kingdom}</span>
-                      <div className="skin-name">{character.name}</div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-
-              <section className="skin-section">
-                <header className="skin-section-header">
-                  <h3>三国杀手游风格皮肤</h3>
-                  <span>曹操 / 刘备 / 孙权 / 吕布 · 整卡卡框 · 技能面板</span>
-                </header>
-                <SkinShowcase />
-              </section>
-
-              <section className="skin-section">
-                <header className="skin-section-header">
-                  <h3>参考图风格・传奇整卡</h3>
-                  <span>魏 / 蜀 / 吴 / 群 四势力 · 整卡卡框 · 技能面板</span>
-                </header>
-                <LegendSkinShowcase />
-              </section>
+              <div className="skin-replica-grid">
+                {SKIN_CARDS.map((card) => (
+                  <figure className="skin-replica-card" key={card.src}>
+                    <img src={card.src} alt={card.name} />
+                    <figcaption>
+                      <span className="card-skin-name">{card.name}</span>
+                      <span className="card-skin-desc">{card.desc}</span>
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
             </div>
           ) : (
             <div className="chain-variant-gallery" data-ui="resource.chain.gallery">

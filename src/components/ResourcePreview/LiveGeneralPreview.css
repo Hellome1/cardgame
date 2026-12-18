@@ -1,0 +1,474 @@
+.live-preview {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.live-style-head {
+  width: 100%;
+  max-width: 1280px;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.22);
+}
+
+.live-style-title {
+  font-size: 16px;
+  letter-spacing: 2px;
+  color: #ffe9b0;
+}
+
+.live-style-sub {
+  font-size: 12px;
+  color: #a99878;
+  letter-spacing: 0.5px;
+}
+
+/* 武将卡网格：只展示卡片本身，不包含选将界面的顶部/底部 HUD */
+.live-card-grid {
+  width: 100%;
+  max-width: 1280px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  column-gap: 24px;
+  row-gap: 34px;
+  padding: 24px 10px 10px;
+  box-sizing: border-box;
+  background: radial-gradient(ellipse at 50% 30%, rgba(80, 60, 36, 0.16) 0%, rgba(20, 15, 10, 0) 68%);
+}
+
+.live-card-item {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 卡片窗口比例与卡框 PNG 内窗一致：630 × 880；内部尺寸用 cqw 跟随卡宽 */
+.live-card {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 630 / 880;
+  container-type: inline-size;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  appearance: none;
+  outline: none;
+  transition: transform 0.22s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.live-card:hover {
+  transform: translateY(-3%);
+}
+
+.live-card.selected {
+  transform: translateY(-4.2%);
+}
+
+.live-card:focus-visible {
+  outline: 2px solid rgba(255, 220, 130, 0.85);
+  outline-offset: 6px;
+  border-radius: 2%;
+}
+
+.live-card-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  object-position: 50% 42%;
+  border-radius: 2.1%;
+  display: block;
+  background: #14100c;
+  z-index: 1;
+}
+
+/* 左侧通栏：势力字 + 竖排姓名 + 底部勾玉（体力） */
+.live-card-strip {
+  position: absolute;
+  left: 6.35%;
+  top: 4.55%;
+  bottom: 4.55%;
+  width: 17.8%;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 3cqw 0 2.6cqw;
+  box-sizing: border-box;
+  border-radius: 2cqw 0 0 2cqw;
+  border-right: 0.5cqw solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, rgba(42, 42, 46, 0.94) 0%, rgba(24, 24, 28, 0.95) 100%);
+  box-shadow: inset -1.5cqw 0 3cqw rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.live-card-strip::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 42cqw;
+  background: linear-gradient(180deg, var(--faction-color) 0%, transparent 100%);
+  opacity: 0.82;
+  pointer-events: none;
+}
+
+.live-faction-shen {
+  --faction-color: #e8513f;
+  --faction-glow: rgba(232, 81, 63, 0.7);
+}
+
+.live-faction-wu {
+  --faction-color: #4fc45a;
+  --faction-glow: rgba(79, 196, 90, 0.7);
+}
+
+.live-faction-qun {
+  --faction-color: #cfc9b8;
+  --faction-glow: rgba(207, 201, 184, 0.6);
+}
+
+.live-faction-wei {
+  --faction-color: #5a8fe8;
+  --faction-glow: rgba(90, 143, 232, 0.7);
+}
+
+.live-faction-shu {
+  --faction-color: #ef6a30;
+  --faction-glow: rgba(239, 106, 48, 0.7);
+}
+
+.live-faction-char {
+  position: relative;
+  z-index: 1;
+  font-family: 'STKaiti', 'KaiTi', 'Kaiti SC', 'SimSun', serif;
+  font-size: 10.5cqw;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--faction-color);
+  text-shadow: 0 0 3.8cqw var(--faction-glow), 0 0.7cqw 1.5cqw rgba(0, 0, 0, 0.95);
+}
+
+.live-name {
+  position: relative;
+  z-index: 1;
+  margin-top: 2.4cqw;
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  font-family: 'STKaiti', 'KaiTi', 'Kaiti SC', 'SimSun', serif;
+  font-size: 11.3cqw;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: 1.1cqw;
+  color: #f7f0e0;
+  text-shadow: 0 0.8cqw 2cqw rgba(0, 0, 0, 0.95), 0 0 2.4cqw rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+}
+
+.live-card.selected .live-name {
+  color: #ffe9a8;
+}
+
+.live-hp-gems {
+  position: relative;
+  z-index: 1;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15cqw;
+}
+
+.live-gem {
+  position: relative;
+  width: 13.4cqw;
+  height: 13.4cqw;
+  display: block;
+  flex-shrink: 0;
+}
+
+.live-gem .gem-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: contain;
+  display: block;
+  transition: opacity 0.28s ease, transform 0.28s ease, filter 0.28s ease;
+}
+
+.live-gem .gem-lost {
+  opacity: 1;
+}
+
+.live-gem .gem-lit {
+  opacity: 1;
+  transform: scale(1);
+  filter: drop-shadow(0 0 1.2cqw rgba(70, 255, 120, 0.45));
+}
+
+.live-gem.lost .gem-lit {
+  opacity: 0;
+  transform: scale(0.78);
+  filter: drop-shadow(0 0 0 rgba(70, 255, 120, 0));
+}
+
+/* 体力三档：绿 / 黄 / 红，只改变亮起勾玉的辉光 */
+.live-card.hp-warning .live-gem .gem-lit {
+  filter: drop-shadow(0 0 1.2cqw rgba(255, 214, 74, 0.5));
+}
+
+.live-card.hp-critical .live-gem .gem-lit {
+  filter: drop-shadow(0 0 1.2cqw rgba(255, 82, 62, 0.58));
+}
+
+.live-card.hp-warning .live-name {
+  text-shadow: 0 0 1.2cqw rgba(255, 206, 74, 0.35), 0 0.8cqw 2cqw rgba(0, 0, 0, 0.95);
+}
+
+.live-card.hp-critical .live-name {
+  text-shadow: 0 0 1.2cqw rgba(255, 82, 62, 0.42), 0 0.8cqw 2cqw rgba(0, 0, 0, 0.95);
+}
+
+/* 青铜雕花卡框（透明中心 PNG，叠在立绘与左栏之上） */
+.live-card-frame {
+  position: absolute;
+  left: -7.94%;
+  top: -10.23%;
+  width: 115.87%;
+  height: 115.91%;
+  max-width: none;
+  display: block;
+  z-index: 3;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 2.8cqw 5cqw rgba(0, 0, 0, 0.55));
+  transition: filter 0.25s ease;
+}
+
+.live-card.selected .live-card-frame {
+  filter: drop-shadow(0 0 3.5cqw rgba(255, 214, 110, 0.9)) drop-shadow(0 3.5cqw 5.5cqw rgba(0, 0, 0, 0.6));
+}
+
+.live-card-item figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.live-card-caption-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  letter-spacing: 1px;
+  color: #e7d6b2;
+}
+
+.live-caption-faction {
+  font-style: normal;
+  font-family: 'STKaiti', 'KaiTi', 'Kaiti SC', 'SimSun', serif;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--faction-color);
+  text-shadow: 0 0 8px var(--faction-glow);
+}
+
+.live-card-caption-hp {
+  font-size: 11px;
+  color: #8f8066;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hp-text-healthy {
+  color: #86cf7d;
+}
+
+.hp-text-warning {
+  color: #e3c15c;
+}
+
+.hp-text-critical {
+  color: #ef8070;
+}
+
+/* 勾玉体力演示面板 */
+.live-hp-panel {
+  width: 100%;
+  max-width: 1280px;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 22px;
+  padding: 12px 18px;
+  border-radius: 10px;
+  border: 1px solid rgba(212, 175, 55, 0.32);
+  background: linear-gradient(180deg, rgba(40, 30, 20, 0.72), rgba(18, 13, 9, 0.82));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+.live-hp-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-hp-legend-gems {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.live-hp-legend-gems img {
+  width: 20px;
+  height: 20px;
+  display: block;
+  object-fit: contain;
+}
+
+.live-hp-legend-gems img + img {
+  margin-left: -4px;
+}
+
+.live-hp-legend-text {
+  font-size: 12px;
+  color: #cbb98f;
+  line-height: 1.5;
+}
+
+.live-hp-status {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.live-hp-target {
+  font-size: 14px;
+  color: #ffe9b0;
+  letter-spacing: 1px;
+  font-weight: 600;
+}
+
+.live-hp-value {
+  font-size: 13px;
+  color: #e9d5a8;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-hp-state {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.5;
+  border: 1px solid currentColor;
+  letter-spacing: 1px;
+}
+
+.hp-state-healthy {
+  color: #8fdc86;
+  background: rgba(54, 130, 58, 0.16);
+}
+
+.hp-state-warning {
+  color: #f0cd67;
+  background: rgba(150, 116, 30, 0.18);
+}
+
+.hp-state-critical {
+  color: #ff9484;
+  background: rgba(160, 52, 40, 0.2);
+}
+
+.live-hp-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-hp-btn {
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  background: linear-gradient(180deg, rgba(212, 175, 55, 0.24), rgba(212, 175, 55, 0.08));
+  color: #ffe9b0;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease, opacity 0.18s ease;
+}
+
+.live-hp-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(232, 201, 122, 0.4), rgba(212, 175, 55, 0.18));
+  box-shadow: 0 0 12px rgba(232, 201, 122, 0.35);
+}
+
+.live-hp-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.live-hp-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.live-hp-btn-damage {
+  border-color: rgba(226, 92, 72, 0.65);
+  color: #ffd4c8;
+  background: linear-gradient(180deg, rgba(200, 64, 48, 0.35), rgba(120, 30, 22, 0.25));
+}
+
+.live-hp-btn-damage:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(226, 84, 64, 0.5), rgba(140, 36, 26, 0.32));
+  box-shadow: 0 0 12px rgba(226, 84, 64, 0.35);
+}
+
+.live-hp-btn-peach {
+  border-color: rgba(96, 200, 110, 0.6);
+  color: #d8ffd8;
+  background: linear-gradient(180deg, rgba(56, 150, 74, 0.35), rgba(24, 84, 40, 0.25));
+}
+
+.live-hp-btn-peach:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(70, 176, 90, 0.5), rgba(30, 100, 48, 0.32));
+  box-shadow: 0 0 12px rgba(70, 200, 100, 0.35);
+}
+
+.live-hp-hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 11px;
+  color: #9c8c6e;
+  line-height: 1.5;
+}
+
+@media (max-width: 900px) {
+  .live-style-head {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .live-hp-status {
+    margin-left: 0;
+  }
+}
