@@ -136,6 +136,13 @@
   background: #14100c;
 }
 
+.live-card-art-cutout {
+  top: 25.9524cqw;
+  aspect-ratio: 630 / 1000;
+  object-fit: fill;
+  background: transparent;
+}
+
 /* 左侧通栏：势力字 + 竖排姓名 + 底部勾玉（体力） */
 .live-card-strip {
   position: absolute;

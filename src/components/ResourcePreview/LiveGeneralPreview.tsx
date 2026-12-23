@@ -10,6 +10,7 @@ interface LiveGeneral {
   name: string;
   skinName?: string;
   portrait: string;
+  artCutout?: boolean;
   maxHp: number;
 }
 
@@ -133,13 +134,17 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'shu',
     factionLabel: '蜀',
     name: '黄月英',
-    portrait: '/ui/card/live/huangyueying_yuanhua.jpg',
+    portrait: '/ui/card/live/huangyueying_shiji_cutout.png?v=inmatch-2',
+    artCutout: true,
     maxHp: 3,
   },
 ];
 
 // 原画保持当前显示尺寸，只做位移；x/y 使用 cqw（1cqw = 卡宽的 1%）。
-const ART_FOCUS: Record<string, { x: number; y: number }> = {};
+const ART_FOCUS: Record<string, { x: number; y: number }> = {
+  // 黄月英的顶部留白已做进透明画布，不再叠加旧皮肤的纵向位移。
+  huangyueying: { x: 0, y: 0 },
+};
 
 const LIT_GEMS = {
   healthy: '/ui/card/live/hp_magatama.png?v=3',
@@ -227,7 +232,7 @@ export const LiveGeneralPreview: React.FC = () => {
               >
                 <span className="live-card-art-mask">
                   <img
-                    className="live-card-art"
+                    className={`live-card-art${g.artCutout ? ' live-card-art-cutout' : ''}`}
                     src={g.portrait}
                     alt={g.name}
                     draggable={false}
