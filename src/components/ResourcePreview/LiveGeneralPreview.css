@@ -59,7 +59,7 @@
   gap: 10px;
 }
 
-/* 卡片窗口比例与卡框 PNG 内窗一致：630 × 880；内部尺寸用 cqw 跟随卡宽 */
+/* 无外框完整卡面：沿用 630 × 880 原图比例，内部尺寸用 cqw 跟随卡宽 */
 .live-card {
   position: relative;
   width: 100%;
@@ -78,6 +78,22 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* 第二步辅助线：1px 红线标示实际卡面，确认位置后移除 */
+.live-card::after {
+  content: '';
+  position: absolute;
+  left: 6.35%;
+  top: 4.55%;
+  bottom: 4.55%;
+  right: auto;
+  width: auto;
+  aspect-ratio: 630 / 880;
+  z-index: 5;
+  border: 1px solid #ff2020;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
 .live-card:hover {
   transform: translateY(-3%);
 }
@@ -92,18 +108,32 @@
   border-radius: 2%;
 }
 
+.live-card-art-mask {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -45cqw;
+  bottom: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 .live-card-art {
   position: absolute;
-  inset: 0;
+  left: 0;
+  top: 45cqw;
   width: 100%;
-  height: 100%;
+  height: auto;
+  aspect-ratio: 630 / 880;
   max-width: none;
   object-fit: cover;
-  object-position: 50% 42%;
+  object-position: 50% 0;
+  transform: translate(var(--art-x), var(--art-y));
+  transform-origin: left top;
   border-radius: 2.1%;
   display: block;
   background: #14100c;
-  z-index: 1;
 }
 
 /* 左侧通栏：势力字 + 竖排姓名 + 底部勾玉（体力） */
@@ -112,7 +142,7 @@
   left: 6.35%;
   top: 4.55%;
   bottom: 4.55%;
-  width: 15.8%;
+  width: 14.2%;
   z-index: 2;
   display: flex;
   flex-direction: column;
@@ -220,13 +250,13 @@
 }
 
 .live-gem + .live-gem {
-  margin-top: -3.4cqw;
+  margin-top: -2.5cqw;
 }
 
 .live-gem {
   position: relative;
-  width: 13.4cqw;
-  height: 13.4cqw;
+  width: 10.6cqw;
+  height: 10.6cqw;
   display: block;
   flex-shrink: 0;
 }
@@ -273,26 +303,6 @@
 
 .live-card.hp-critical .live-name {
   text-shadow: 0 0 1.2cqw rgba(255, 82, 62, 0.42), 0 0.8cqw 2cqw rgba(0, 0, 0, 0.95);
-}
-
-/* 青铜雕花卡框（透明中心 PNG，叠在立绘与左栏之上） */
-.live-card-frame {
-  position: absolute;
-  left: -7.94%;
-  top: -10.23%;
-  width: 115.87%;
-  height: 115.91%;
-  max-width: none;
-  display: block;
-  z-index: 3;
-  pointer-events: none;
-  user-select: none;
-  filter: drop-shadow(0 2.8cqw 5cqw rgba(0, 0, 0, 0.55));
-  transition: filter 0.25s ease;
-}
-
-.live-card.selected .live-card-frame {
-  filter: drop-shadow(0 0 3.5cqw rgba(255, 214, 110, 0.9)) drop-shadow(0 3.5cqw 5.5cqw rgba(0, 0, 0, 0.6));
 }
 
 .live-card-item figcaption {

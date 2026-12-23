@@ -13,16 +13,15 @@ interface LiveGeneral {
   maxHp: number;
 }
 
-// 按实机截图中的武将卡风格展示：暗金雕花框、左侧势力姓名通栏、左下勾玉。
-// 皮肤原画归档于 logs/refs/sgs_mobile/live_skins，卡面统一裁切为 630 × 880。
+// 按实机截图中的武将卡风格展示：左侧势力姓名通栏、左下勾玉。
+// 卡面采用官网武将详情页首图（经典原画），统一裁切为 630 × 880。
 const LIVE_GENERALS: LiveGeneral[] = [
   {
     id: 'caocao',
     faction: 'wei',
     factionLabel: '魏',
     name: '曹操',
-    skinName: '魏武霸业',
-    portrait: '/ui/card/live/caocao_weiwubaye.jpg',
+    portrait: '/ui/card/live/caocao_yuanhua.jpg',
     maxHp: 4,
   },
   {
@@ -30,8 +29,7 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'wei',
     factionLabel: '魏',
     name: '司马懿',
-    skinName: '谋定天下',
-    portrait: '/ui/card/live/simayi_mouding.jpg',
+    portrait: '/ui/card/live/simayi_yuanhua.jpg',
     maxHp: 3,
   },
   {
@@ -39,8 +37,7 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'shu',
     factionLabel: '蜀',
     name: '刘备',
-    skinName: '六星耀帝',
-    portrait: '/ui/card/live/liubei_liuxing.jpg',
+    portrait: '/ui/card/live/liubei_yuanhua.jpg',
     maxHp: 4,
   },
   {
@@ -48,8 +45,7 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'shu',
     factionLabel: '蜀',
     name: '关羽',
-    skinName: '义薄云天',
-    portrait: '/ui/card/live/guanyu_yiboyuntian.jpg',
+    portrait: '/ui/card/live/guanyu_yuanhua.jpg',
     maxHp: 4,
   },
   {
@@ -57,8 +53,7 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'shu',
     factionLabel: '蜀',
     name: '张飞',
-    skinName: '明良千古',
-    portrait: '/ui/card/live/zhangfei_mingliang.jpg',
+    portrait: '/ui/card/live/zhangfei_yuanhua.jpg',
     maxHp: 4,
   },
   {
@@ -66,8 +61,7 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'shu',
     factionLabel: '蜀',
     name: '诸葛亮',
-    skinName: '明良千古',
-    portrait: '/ui/card/live/zhugeliang_mingliang.jpg',
+    portrait: '/ui/card/live/zhugeliang_yuanhua.jpg',
     maxHp: 3,
   },
   {
@@ -75,8 +69,7 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'qun',
     factionLabel: '群',
     name: 'SP赵云',
-    skinName: '单骑救主',
-    portrait: '/ui/card/live/zhaoyun_danqi.jpg',
+    portrait: '/ui/card/live/sp_zhaoyun_yuanhua.jpg',
     maxHp: 3,
   },
   {
@@ -84,8 +77,7 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'wu',
     factionLabel: '吴',
     name: '孙权',
-    skinName: '东吴大帝',
-    portrait: '/ui/card/live/sunquan_dongwu.jpg',
+    portrait: '/ui/card/live/sunquan_yuanhua.jpg',
     maxHp: 4,
   },
   {
@@ -93,8 +85,7 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'wu',
     factionLabel: '吴',
     name: '周瑜',
-    skinName: '谋定天下',
-    portrait: '/ui/card/live/zhouyu_mouding.jpg',
+    portrait: '/ui/card/live/zhouyu_yuanhua.jpg',
     maxHp: 3,
   },
   {
@@ -102,7 +93,7 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'wu',
     factionLabel: '吴',
     name: '小乔',
-    portrait: '/ui/card/live/xiaoqiao.jpg',
+    portrait: '/ui/card/live/xiaoqiao_yuanhua.jpg',
     maxHp: 3,
   },
   {
@@ -110,8 +101,7 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'shu',
     factionLabel: '蜀',
     name: 'SP孙尚香',
-    skinName: '明良千古',
-    portrait: '/ui/card/live/sunshangxiang_mingliang.jpg',
+    portrait: '/ui/card/live/sp_sunshangxiang_yuanhua.jpg',
     maxHp: 3,
   },
   {
@@ -119,8 +109,7 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'qun',
     factionLabel: '群',
     name: '吕布',
-    skinName: '虓虎之勇',
-    portrait: '/ui/card/live/lvbu_xiaohu.jpg',
+    portrait: '/ui/card/live/lvbu_yuanhua.jpg',
     maxHp: 4,
   },
   {
@@ -128,8 +117,7 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'qun',
     factionLabel: '群',
     name: '貂蝉',
-    skinName: '闭月羞花',
-    portrait: '/ui/card/live/diaochan_biyue.jpg',
+    portrait: '/ui/card/live/diaochan_yuanhua.jpg',
     maxHp: 3,
   },
   {
@@ -137,7 +125,7 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'shen',
     factionLabel: '神',
     name: '诸葛亮',
-    portrait: '/ui/card/live/shen_zhugeliang.jpg',
+    portrait: '/ui/card/live/shenzhugeliang_yuanhua.jpg',
     maxHp: 3,
   },
   {
@@ -145,10 +133,13 @@ const LIVE_GENERALS: LiveGeneral[] = [
     faction: 'shu',
     factionLabel: '蜀',
     name: '黄月英',
-    portrait: '/ui/card/live/huangyueying.jpg',
+    portrait: '/ui/card/live/huangyueying_yuanhua.jpg',
     maxHp: 3,
   },
 ];
+
+// 原画保持当前显示尺寸，只做位移；x/y 使用 cqw（1cqw = 卡宽的 1%）。
+const ART_FOCUS: Record<string, { x: number; y: number }> = {};
 
 const LIT_GEMS = {
   healthy: '/ui/card/live/hp_magatama.png?v=3',
@@ -210,7 +201,7 @@ export const LiveGeneralPreview: React.FC = () => {
     <div className="live-preview" data-ui="resource.live.preview">
       <div className="live-style-head">
         <span className="live-style-title">实机武将卡样式</span>
-        <span className="live-style-sub">暗金雕花铜框 · 左侧势力姓名通栏 · 勾玉体力</span>
+        <span className="live-style-sub">左侧势力姓名通栏 · 勾玉体力</span>
       </div>
 
       <div className="live-card-grid">
@@ -234,7 +225,18 @@ export const LiveGeneralPreview: React.FC = () => {
                 aria-pressed={isSelected}
                 onClick={() => setSelectedId(g.id)}
               >
-                <img className="live-card-art" src={g.portrait} alt={g.name} draggable={false} />
+                <span className="live-card-art-mask">
+                  <img
+                    className="live-card-art"
+                    src={g.portrait}
+                    alt={g.name}
+                    draggable={false}
+                    style={{
+                      '--art-x': `${ART_FOCUS[g.id]?.x ?? 0}cqw`,
+                      '--art-y': `${ART_FOCUS[g.id]?.y ?? 0}cqw`,
+                    } as React.CSSProperties}
+                  />
+                </span>
 
                 <span className="live-card-strip">
                   <span className="live-faction-char">{g.factionLabel}</span>
@@ -261,13 +263,6 @@ export const LiveGeneralPreview: React.FC = () => {
                     })}
                   </span>
                 </span>
-
-                <img
-                  className="live-card-frame"
-                  src="/ui/card/live/card_frame.png"
-                  alt=""
-                  draggable={false}
-                />
               </button>
 
               <figcaption>
